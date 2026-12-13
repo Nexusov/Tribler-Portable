@@ -1,11 +1,11 @@
-# Tribler Portable 1.0.1
+# Tribler Portable 1.0.2
 
 Independent Windows x64 build based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
 Includes libtorrent 2.1.3 and Rust tunnels 0.1.76 with fixes for multi-hop routes and HTTP trackers.
 
 ## Run the portable package
 
-1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.1) to a writable folder.
+1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.2) to a writable folder.
    Keep `portable.ini` beside `Tribler.exe`. The package includes Python.
 2. Run `Tribler.exe` and choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
 3. Close the tab to leave transfers running. To reopen the interface, choose **Open** from the tray
@@ -30,7 +30,7 @@ Click **Save**, choose **Quit** from the tray and restart. The Downloads page co
 
 **Waiting for tunnel** means the client is still building a route with the selected number of hops.
 The client keeps looking for a BitTorrent exit. It never switches the task to a direct connection.
-A working route still needs reachable peers.
+A working route still needs reachable peers. After packet loss, the client can use a smaller receive window on the next connection to that peer.
 
 Direct tasks stay on disk and are skipped at startup. Disable the option, save and restart to restore them.
 HTTP and HTTPS torrent imports are blocked while the option is active. Use magnet links or local files.
@@ -93,6 +93,13 @@ It runs regression tests against the packaged modules and writes a ZIP and SHA-2
 The smoke test launches the executable with networking enabled in a disposable profile.
 It checks repeat launches, clean shutdown and resuming a local test torrent after moving the folder.
 It also verifies that requiring tunnels preserves a direct task without starting it.
+
+To test recovery from packet loss, extract the ZIP to `output/test` and run the following command.
+The test uses a local seeder, relay and exit. It waits for libtorrent to reconnect automatically.
+
+```powershell
+python -B build/portable/check_mtu.py "output/test/Tribler Portable/lib"
+```
 
 [Tribler Portable](https://github.com/Nexusov/Tribler-Portable) is based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
 See `LICENSE.txt` for the GNU General Public License v3 and the bundled notices for component licenses.

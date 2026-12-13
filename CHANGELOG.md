@@ -1,5 +1,11 @@
 # Tribler Portable
 
+## [1.0.2](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.2)
+
+* Retry stalled uTP transfers with a smaller receive window when a peer reconnects after packet loss.
+* Replace expired tunnels sooner and keep searching for another exit when no peers connect.
+* Discard old exit addresses and reconnect peers only through routes with the requested hop count.
+
 ## [1.0.1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.1)
 
 * Open the browser earlier and load Python modules from fewer files.

@@ -4,8 +4,8 @@ Tribler Portable
 Run Tribler Portable on **Windows x64** from a writable folder or USB drive.
 No installation or separate Python runtime is required.
 
-`Download 1.0.1 <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.0.1/Tribler-Portable-1.0.1-win-x64.zip>`_ ·
-`Release notes and SHA-256 <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.1>`_
+`Download 1.0.2 <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.0.2/Tribler-Portable-1.0.2-win-x64.zip>`_ ·
+`Release notes and SHA-256 <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.2>`_
 
 This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_.
 Its version numbers start at 1.0.0.
