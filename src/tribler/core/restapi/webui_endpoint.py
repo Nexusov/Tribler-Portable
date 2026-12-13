@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import mimetypes
 
@@ -28,7 +29,7 @@ class WebUIEndpoint(RESTEndpoint):
         self.has_dist = (self.webui_root / "dist").exists()
         self.session = ClientSession() if not self.has_dist else None
 
-    async def return_files(self, request: web.Request) -> RESTResponse | web.FileResponse:
+    async def return_files(self, request: web.Request) -> web.Response:
         """
         Return the file at the requested path.
         """
@@ -37,21 +38,30 @@ class WebUIEndpoint(RESTEndpoint):
         if self.session:
             async with self.session.get(f"http://localhost:5173/{path}") as client_response:
                 return RESTResponse(body=await client_response.read(), content_type=client_response.content_type)
-        else:
-            resource = self.webui_root / "dist" / path
-            response = web.FileResponse(resource)
-            if path.endswith(".tsx"):
-                response.content_type = "application/javascript"
-            elif path.endswith(".js"):
-                # https://github.com/Tribler/tribler/issues/8279
-                response.content_type = "application/javascript"
-            elif path.endswith(".html"):
-                response.content_type = "text/html"
-            elif (guessed_type := mimetypes.guess_type(path)[0]) is not None:
-                response.content_type = guessed_type
-            else:
-                response.content_type = "application/octet-stream"
-            return response
+
+        dist = (self.webui_root / "dist").resolve()
+        resource = (dist / path).resolve()
+
+        if not resource.is_relative_to(dist) or not resource.is_file():
+            raise web.HTTPNotFound()
+
+        try:
+            # Native sendfile can corrupt Web UI responses on Windows.
+            body = await asyncio.to_thread(resource.read_bytes)
+        except (FileNotFoundError, IsADirectoryError) as error:
+            raise web.HTTPNotFound() from error
+        except PermissionError as error:
+            raise web.HTTPForbidden() from error
+
+        content_type = mimetypes.guess_type(path)[0] or "application/octet-stream"
+
+        if resource.suffix in {".js", ".tsx"}:
+            # https://github.com/Tribler/tribler/issues/8279
+            content_type = "application/javascript"
+
+        # Only Vite's content-hashed assets can survive an in-place update.
+        cache = "public, max-age=31536000, immutable" if resource.parent == dist / "assets" else "no-store"
+        return web.Response(body=body, content_type=content_type, headers={"Cache-Control": cache})
 
     async def shutdown_task_manager(self) -> None:
         """
