@@ -113,7 +113,7 @@ def smoke(archive: Path) -> None:
             assert all((root / name).is_file() for name in ("Maintenance.cmd", "Maintenance.ps1"))
             assert json.loads(first.request("/ui/locales/en_US.json"))["StrictAnonymity"]
             statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]
-            assert statistics["endpoint_version"] == "0.1.76+portable.1"
+            assert statistics["endpoint_version"] == "0.1.76+portable.2"
             assert statistics["socks5_sessions"]
             first.add_fixture()
             first.verify_download()

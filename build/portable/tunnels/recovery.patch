@@ -1,0 +1,117 @@
+diff --git a/src/community.rs b/src/community.rs
+index 60ec8d6..ef5231e 100644
+--- a/src/community.rs
++++ b/src/community.rs
+@@ -7,6 +7,7 @@ use crate::util::Result;
+ pub mod engine;
+ pub mod handlers;
+ pub mod hiddenservices;
++mod retry_window;
+ pub mod routing;
+ pub mod runtime;
+ pub mod serialization;
+diff --git a/src/community/routing/circuit.rs b/src/community/routing/circuit.rs
+index cfa9321..a9be0f8 100644
+--- a/src/community/routing/circuit.rs
++++ b/src/community/routing/circuit.rs
+@@ -177,7 +177,7 @@ impl Circuit {
+     }
+ 
+     pub fn data_ready(&self) -> bool {
+-        if self.circuit_type != CircuitType::Data {
++        if self.circuit_type != CircuitType::Data || self.closing.load(Ordering::Relaxed) {
+             return false;
+         }
+ 
+diff --git a/src/community/socks5.rs b/src/community/socks5.rs
+index 2a2d9ec..a41c035 100644
+--- a/src/community/socks5.rs
++++ b/src/community/socks5.rs
+@@ -15,6 +15,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
+ use tokio::net::{TcpListener, UdpSocket};
+ use tokio::time::timeout;
+ 
++use crate::community::retry_window::RetryWindows;
+ use crate::community::routing::circuit::{Circuit, CircuitState, CircuitType};
+ use crate::community::routing::peer::PeerFlag;
+ use crate::community::routing::table::RoutingTable;
+@@ -316,6 +317,7 @@ impl UDPAssociate {
+             self.rt.wait_for_next_circuit(std::time::Duration::from_secs(2)).await;
+         }
+ 
++        let mut retries = RetryWindows::new();
+         loop {
+             match self.socket.recv_from(&mut buf).await {
+                 Ok((size, address)) => {
+@@ -326,7 +328,7 @@ impl UDPAssociate {
+                         connected = true;
+                     }
+ 
+-                    let Some((target, buffer, circuit_id)) = self.process_socks5_packet(&buf[..size]).await
++                    let Some((target, buffer, circuit_id)) = self.process_socks5_packet(&buf[..size], &mut retries).await
+                     else {
+                         continue;
+                     };
+@@ -343,8 +345,8 @@ impl UDPAssociate {
+         }
+     }
+ 
+-    pub async fn process_socks5_packet(&self, buf: &[u8]) -> Option<(SocketAddr, Buffer, u32)> {
+-        let (_, pkt) = match Socks5Payload::from_bytes((buf, 0)) {
++    async fn process_socks5_packet(&self, buf: &[u8], retries: &mut RetryWindows<Address>) -> Option<(SocketAddr, Buffer, u32)> {
++        let (_, mut pkt) = match Socks5Payload::from_bytes((buf, 0)) {
+             Ok(res) => res,
+             Err(e) => {
+                 error!("Failed to decode SOCKS5 payload zero-copy: {}", e);
+@@ -369,6 +371,12 @@ impl UDPAssociate {
+                     }
+                 };
+                 let raw_buf = buffer.inner.as_mut().unwrap();
++                let data = &mut pkt.data.data;
++                if circuit.circuit_type == CircuitType::Data
++                    && crate::community::serialization::could_be_utp(data)
++                {
++                    retries.observe(&pkt.dst, data);
++                }
+ 
+                 let mut cell =
+                     match CellPayload::from_data(circuit_id, &pkt.dst, &origin, &pkt.data.data, raw_buf) {
+@@ -415,7 +423,7 @@ impl UDPAssociate {
+ 
+             // Remove dead circuits from addr_to_cid
+             if let Some(c) = found_cid {
+-                if !circuits_guard.contains_key(&c) {
++                if !circuits_guard.get(&c).is_some_and(|route| route.data_ready()) {
+                     debug!("Not sending packet for {} over dead circuit {}, removing link", address, c);
+                     addr_lock.remove(address);
+                     found_cid = None;
+diff --git a/src/community/tasks.rs b/src/community/tasks.rs
+index 5b4b849..5750431 100644
+--- a/src/community/tasks.rs
++++ b/src/community/tasks.rs
+@@ -30,7 +30,7 @@ impl TunnelCommunity {
+         let tunnels = self.self_handle.get().expect("Self handle uninitialized").clone();
+ 
+         let tunnels_interval = tunnels.clone();
+-        self.rt.task_manager.spawn_interval("do_circuits", Duration::from_secs(30), true, move || {
++        self.rt.task_manager.spawn_interval("do_circuits", Duration::from_secs(10), true, move || {
+             let tunnels = tunnels_interval.clone();
+             async move {
+                 tunnels.do_circuits().await;
+@@ -47,6 +47,8 @@ impl TunnelCommunity {
+     }
+ 
+     pub async fn do_circuits(&self) {
++        // Retire failed routes before counting available slots.
++        self.do_remove().await;
+         let circuits_needed = self.calculate_circuits_needed();
+         let mut create_tasks = tokio::task::JoinSet::new();
+ 
+@@ -89,7 +91,6 @@ impl TunnelCommunity {
+         }
+ 
+         while let Some(_) = create_tasks.join_next().await {}
+-        self.do_remove().await;
+     }
+ 
+     fn calculate_circuits_needed(&self) -> HashMap<u8, u8> {
