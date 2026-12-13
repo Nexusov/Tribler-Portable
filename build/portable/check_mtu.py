@@ -18,7 +18,7 @@ class DatagramLink(asyncio.DatagramProtocol):
         self.seed = ("127.0.0.1", port)
         self.client: tuple[str, int] | None = None
         self.windows: list[int] = []
-        self.dropped = False
+        self.missing_sequence: bytes | None = None
         self.saw_loss = asyncio.Event()
 
     def connection_made(self, transport: asyncio.DatagramTransport) -> None:
@@ -26,8 +26,15 @@ class DatagramLink(asyncio.DatagramProtocol):
 
     def datagram_received(self, packet: bytes, address: tuple[str, int]) -> None:
         if address == self.seed:
+            # Some hosts never probe the MTU. Leave one gap on the first connection
+            # so recovery is exercised even when all packets fit.
+            if len(self.windows) == 1 and packet[0] == 0x01 and len(packet) > 1000:
+                sequence = packet[16:18]
+                if self.missing_sequence is None:
+                    self.missing_sequence = sequence
+                if sequence == self.missing_sequence:
+                    return
             if len(packet) > PAYLOAD_LIMIT:
-                self.dropped = True
                 return
             if self.client:
                 self.transport.sendto(packet, self.client)
@@ -39,7 +46,7 @@ class DatagramLink(asyncio.DatagramProtocol):
         elif packet[0] in (0x01, 0x21) and self.windows:
             window = int.from_bytes(packet[12:16], "big")
             self.windows[-1] = max(window, self.windows[-1])
-        if self.dropped and packet[:2] == b"\x21\x01":  # STATE with a selective acknowledgement
+        if self.missing_sequence and packet[:2] == b"\x21\x01":  # STATE with a selective acknowledgement
             self.saw_loss.set()
         self.transport.sendto(packet, self.seed)
 
