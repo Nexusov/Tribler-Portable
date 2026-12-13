@@ -1,0 +1,117 @@
+"""Exercise the actual Windows executable in a fresh, disposable portable profile."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+from contextlib import contextmanager
+from http.client import HTTPConnection
+from pathlib import Path
+from zipfile import ZipFile
+
+TIMEOUT = 60
+HOST = "127.0.0.2"
+PAYLOAD = b"Portable smoke test\n"
+
+
+class Client:
+    def __init__(self, root: Path) -> None:
+        self.root = root
+        self.settings = json.loads((root / "Data/8.0/configuration.json").read_text())
+        api = self.settings["api"]
+        assert api["http_host"] == HOST
+        assert Path(self.settings["state_dir"]) == root / "Data"
+        assert Path(self.settings["libtorrent"]["download_defaults"]["saveas"]) == root / "Downloads"
+        assert all(Path(key["file"]).parent == root / "Data" for key in self.settings["ipv8"]["keys"] if "file" in key)
+        self.port = api["http_port_running"]
+        self.key = api["key"]
+
+    def request(self, path: str, method: str = "GET", data: bytes | None = None) -> bytes:
+        connection = HTTPConnection(HOST, self.port, timeout=TIMEOUT)
+        headers = {"X-Api-Key": self.key}
+        if data:
+            headers["Content-Type"] = "applications/x-bittorrent"
+        try:
+            connection.request(method, path, body=data, headers=headers)
+            response = connection.getresponse()
+            body = response.read()
+            assert response.status == 200, (path, response.status)
+            return body
+        finally:
+            connection.close()
+
+    def add_fixture(self) -> None:
+        (self.root / "Downloads/portable.txt").write_bytes(PAYLOAD)
+        # One private piece with no tracker. All its data is already on disk.
+        info = (b"d6:lengthi" + str(len(PAYLOAD)).encode() + b"e4:name12:portable.txt12:piece lengthi16384e"
+                b"6:pieces20:" + hashlib.sha1(PAYLOAD).digest() + b"7:privatei1ee")
+        self.request("/api/downloads?anon_hops=0&safe_seeding=false", "PUT", b"d4:info" + info + b"e")
+
+    def verify_download(self) -> None:
+        deadline = time.monotonic() + TIMEOUT
+        while time.monotonic() < deadline:
+            tasks = json.loads(self.request("/api/downloads"))["downloads"]
+            if tasks and tasks[0]["progress"] == 1:
+                assert len(tasks) == 1
+                assert Path(tasks[0]["destination"]) == self.root / "Downloads"
+                assert (self.root / "Downloads/portable.txt").read_bytes() == PAYLOAD
+                return
+            time.sleep(0.25)
+        raise TimeoutError(f"Local fixture did not finish: {[item['status'] for item in tasks]}")
+
+
+@contextmanager
+def running(root: Path):
+    command = [str(root / "Tribler.exe"), "--server"]
+    environment = dict(os.environ, TSTATEDIR=str(root.parent / "wrong"), CORE_API_PORT="invalid")
+    started = time.monotonic()
+    process = subprocess.Popen(command, cwd=root.parent, env=environment)
+    try:
+        while not (root / "Temp/ready").is_file():
+            assert process.poll() is None, process.returncode
+            if time.monotonic() - started > TIMEOUT:
+                raise TimeoutError("Startup timed out")
+            time.sleep(0.05)
+        client = Client(root)
+        try:
+            assert json.loads(client.request("/api/events/info"))["version"] == "8.4.3"
+            print(f"API ready in {time.monotonic() - started:.2f}s", flush=True)
+            assert not (root.parent / "wrong").exists()
+            subprocess.run(command, cwd=root.parent, env=environment, timeout=TIMEOUT, check=True)
+            yield client
+        finally:
+            client.request("/api/shutdown", "PUT")
+            assert process.wait(timeout=TIMEOUT) == 0
+    finally:
+        if process.poll() is None:
+            process.kill()
+            process.wait()
+
+
+def smoke(archive: Path) -> None:
+    with tempfile.TemporaryDirectory() as work:
+        root = Path(work) / "Tribler Portable"
+        with ZipFile(archive) as package:
+            package.extractall(work)
+        for directory in ("Data", "Downloads", "Temp"):
+            assert not (root / directory).exists()
+        with running(root) as first:
+            assert b"Tribler Portable" in first.request("/ui/")
+            assert len(first.request("/ui/assets/index-CjFvaggu.js")) > 2_000_000
+            first.add_fixture()
+            first.verify_download()
+        identity = (root / "Data/ec_multichain.pem").read_bytes()
+        moved = root.rename(Path(work) / "Перенос 100%")
+        with running(moved) as second:
+            assert (moved / "Data/ec_multichain.pem").read_bytes() == identity
+            second.verify_download()
+        assert not root.exists()
+        print("Installed ZIP, second launch, shutdown, relocation and resume passed.")
+
+
+if __name__ == "__main__":
+    smoke(Path(sys.argv[1]))

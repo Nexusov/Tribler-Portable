@@ -1,0 +1,32 @@
+name: Windows portable
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [portable]
+
+permissions:
+  contents: read
+
+jobs:
+  portable:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch upstream Windows package
+        run: Invoke-WebRequest https://github.com/Tribler/tribler/releases/download/v8.4.3/Tribler_8.4.3_x64.exe -OutFile Tribler_8.4.3_x64.exe
+      - name: Build and run packaged regression tests
+        run: python -B build/portable/build.py Tribler_8.4.3_x64.exe output/Tribler-Portable.zip
+      - name: Test launch, relocation and resume
+        run: python -B build/portable/smoke.py output/Tribler-Portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tribler-Portable-Windows-x64
+          path: output/Tribler-Portable.zip*
+          if-no-files-found: error
