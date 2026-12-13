@@ -94,15 +94,17 @@ def encode_atp(atp: dict) -> dict:
     return atp
 
 
-def upgrade_checkpoint(config: DownloadConfig) -> None:
+def upgrade_checkpoint(config: DownloadConfig) -> bool:
     """
-    Upgrade checkpoint and write it to disk.
+    Convert legacy file selections. Only changed checkpoints need a rewrite.
     """
     dl_defaults = config.config["download_defaults"]
-    if "selected_file_indexes" in dl_defaults:
-        indexes = dl_defaults.remove_option("selected_file_indexes")
-        if config.get_selected_files() is None and indexes:
-            config.set_selected_files(list(map(int, indexes)))
+    if "selected_file_indexes" not in dl_defaults:
+        return False
+    indexes = dl_defaults.pop("selected_file_indexes")
+    if config.get_selected_files() is None and indexes:
+        config.set_selected_files([int(index) for index in indexes.strip("[]").split(",") if index.strip()])
+    return True
 
 
 class DownloadManager(TaskManager):
@@ -357,7 +359,13 @@ class DownloadManager(TaskManager):
             settings["enable_outgoing_utp"] = enable_utp
             settings["enable_incoming_utp"] = enable_utp
             settings["prefer_rc4"] = True
-            settings["listen_interfaces"] = f"{libtorrent_if}:{libtorrent_port or 6881}"
+            ipv6 = self.config.get("libtorrent/listen_interface_v6")
+            listeners = [f"{libtorrent_if}:{libtorrent_port}"] if libtorrent_if else []
+            if ipv6:
+                address = ipv6.strip("[]")
+                port = self.config.get("libtorrent/port_v6")
+                listeners.append(f"[{address}]:{port}")
+            settings["listen_interfaces"] = ",".join(listeners)
         else:
             settings["enable_outgoing_utp"] = True
             settings["enable_incoming_utp"] = True
@@ -372,8 +380,8 @@ class DownloadManager(TaskManager):
             settings["max_webtorrent_offers"] = 0
             settings["webtorrent_stun_server"] = ""
 
-        self.set_session_settings(ltsession, cast("lt.settings_pack", settings))
         ltsession.set_alert_mask(self.default_alert_mask)
+        self.set_session_settings(ltsession, cast("lt.settings_pack", settings))
 
         if hops == 0:
             self.set_proxy_settings(ltsession, *self.get_libtorrent_proxy_settings())
@@ -384,14 +392,13 @@ class DownloadManager(TaskManager):
         ltsession.add_extension("ut_pex")
         ltsession.add_extension("smart_ban")
 
-        # Set listen port & start the DHT
+        # Restoring saved settings would override the current listening addresses.
         if hops == 0:
-            ltsession.listen_on(libtorrent_port, libtorrent_port + 10)
             try:
                 with open(self.state_dir / LTSTATE_FILENAME, "rb") as fp:
                     lt_state = lt.bdecode(fp.read())
                 if lt_state is not None:
-                    ltsession.load_state(cast("lt.SessionParamsDict", lt_state))
+                    ltsession.load_state(cast("lt.SessionParamsDict", lt_state), lt.save_state_flags_t.save_dht_state)
                 else:
                     logger.warning("the lt.state appears to be corrupt, writing new data on shutdown")
             except Exception as exc:
@@ -1174,8 +1181,8 @@ class DownloadManager(TaskManager):
             config.read(str(filename), config)
             self._check_download_hops(config.get_hops())
             self.blocked_checkpoints.discard(Path(filename).stem.lower())
-            upgrade_checkpoint(config)
-            config.write(str(filename))
+            if upgrade_checkpoint(config):
+                config.write(str(filename))
         except StrictAnonymityError as error:
             self.blocked_checkpoints.add(Path(filename).stem.lower())
             self._logger.warning("Skipped checkpoint: %s", error)

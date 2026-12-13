@@ -1,46 +1,45 @@
 Tribler Portable
 ================
 
-Run the `Tribler <https://github.com/Tribler/tribler/tree/v8.4.3>`_ BitTorrent client
-from a folder or USB drive on **Windows x64**. This unofficial build requires no installation.
+Run Tribler Portable on **Windows x64** from a writable folder or USB drive.
+No installation or separate Python runtime is required.
 
-`Download stable ZIP <https://github.com/Nexusov/Tribler-Portable/releases/download/v8.4.3-portable.1/Tribler-Portable-8.4.3-1-win-x64.zip>`_ ·
-`Release notes and checksums <https://github.com/Nexusov/Tribler-Portable/releases>`_
+`Download 1.0.0 <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.0.0/Tribler-Portable-1.0.0-win-x64.zip>`_ ·
+`Release notes and SHA-256 <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.0>`_
+
+This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_.
+Its version numbers start at 1.0.0.
 
 Quick start
 -----------
 
-1. Extract the entire ZIP to a writable folder. Keep ``portable.ini`` beside ``Tribler.exe``.
+1. Extract the entire ZIP. Keep ``portable.ini`` beside ``Tribler.exe``.
 2. Run ``Tribler.exe``. The interface opens in your browser.
-3. Select **Add torrent** to open a ``.torrent`` file or paste a magnet link.
+3. Choose **Add torrent** to open a torrent file or paste a magnet link.
 
-Closing the tab leaves transfers running. Use the Tribler tray icon to
-**Open** the interface or **Quit** the app.
+Closing the tab leaves transfers running. Use the tray icon to **Open**
+the interface or **Quit** the app.
 
-Changes from Tribler 8.4.3
---------------------------
+What changed
+------------
 
-* Settings, keys and transfer progress stay in ``Data``, separate from
-  any installed copy of Tribler. **Keep this folder private.**
-* By default, files go to ``Downloads`` beside the executable. Transfers
-  can resume after a drive letter change if the files stay inside the portable folder.
-* Run ``Tribler.exe`` again to reopen the current session. If the page
-  fails to load, click **Reload interface**.
-* Time estimates count only selected files. Tribler ignores late tracker
-  replies for removed downloads.
+* Settings, identity keys and transfer progress stay in ``Data``.
+  **Keep this folder private.** Files go to ``Downloads`` by default.
+* The browser loads settings, charts and the video player on demand.
+  You can rename individual files and change their download priority.
+* The client uses libtorrent 2.1.3 and Rust tunnels 0.1.76.
+  In **Settings → Anonymity**, you can require tunnels for downloads and seeding.
+  Save and restart to apply. Tunnels can reduce speed and cannot guarantee anonymity.
 
 Move or update
 --------------
 
-Choose **Quit** and wait for Tribler to exit before moving the folder,
-unplugging the drive or updating.
+Choose **Quit** and wait for the app to exit. Move the entire folder.
+Transfers can resume after a drive letter change. External files must stay at their original paths.
 
-Move the **entire folder**. Keep external files at their original paths.
+Run ``Maintenance.cmd`` to check for updates, back up the folder or restore a copy.
+Updates keep the previous folder for rollback.
 
-For **updates**, back up the folder and extract the new ZIP separately.
-Copy ``Data``, ``Downloads`` and any custom download folders into the new
-folder, keeping the same layout. To roll back, restore the backup.
-
-`Require tunnels (experimental) <https://github.com/Nexusov/Tribler-Portable/releases/tag/v8.4.3-portable.2>`_ ·
-`Build instructions <build/portable/README.md>`_ ·
+`User and build guide <build/portable/README.md>`_ ·
+`Changelog <CHANGELOG.md>`_ ·
 `GPL v3 <LICENSE.txt>`_

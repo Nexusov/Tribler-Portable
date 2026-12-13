@@ -215,7 +215,7 @@ export function AddTorrent() {
                         return;
                     }
 
-                    if (settings?.libtorrent?.ask_download_settings === true) {
+                    if (settings.libtorrent.ask_download_settings || !settings.libtorrent.download_defaults.anonymity_enabled) {
                         (async () => {
                             for (let file of files) {
                                 // Open SaveAs dialog for 1 torrent at a time

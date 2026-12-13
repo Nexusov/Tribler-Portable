@@ -1,121 +1,137 @@
-import {DialogProps} from "@radix-ui/react-dialog";
-import {Dialog, DialogContent, DialogHeader, DialogTitle} from "@/components/ui/dialog";
-import React, {JSX, useEffect, useState} from "react";
+import type {DialogProps} from "@radix-ui/react-dialog";
+import {useEffect, useRef, useState} from "react";
+import {useTranslation} from "react-i18next";
 import videojs from "video.js";
 import "video.js/dist/video-js.css";
-import {Download} from "@/models/download.model";
+import {Check, ChevronsUpDown} from "lucide-react";
+import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
 import {Button} from "@/components/ui/button";
 import {Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList} from "@/components/ui/command";
-import {Check, ChevronsUpDown} from "lucide-react";
 import {cn, getStreamableFiles} from "@/lib/utils";
-import {File} from "@/models/file.model";
-import {usePrevious} from "@/hooks/usePrevious";
+import type {Download} from "@/models/download.model";
+import type {File} from "@/models/file.model";
 import {triblerService} from "@/services/tribler.service";
 import {isErrorDict} from "@/services/reporting";
 
-export interface VideoDialogProps extends JSX.IntrinsicAttributes, DialogProps {
+export interface VideoDialogProps extends DialogProps {
     download: Download | null;
 }
 
-export function VideoDialog(props: VideoDialogProps) {
-    const [open, setOpen] = React.useState(false);
-    const [selectedFile, setSelectedFile] = React.useState<File | undefined>();
-    const prevDownload = usePrevious(props.download);
-
-    const [videoFiles, setVideoFiles] = useState<File[]>([]);
-    const [videoJsOptions, setVideoJsOptions] = useState({
-        autoplay: "play",
-        controls: true,
-        responsive: true,
-        fluid: true,
-        experimentalSvgIcons: true,
-        bigPlayButton: false,
-        sources: [
-            {
-                src: "",
-                type: "video/mp4",
-            },
-        ],
-    });
+export function VideoDialog({download, ...props}: VideoDialogProps) {
+    const {t} = useTranslation();
+    const [open, setOpen] = useState(false);
+    const [files, setFiles] = useState<File[]>([]);
+    const [selected, setSelected] = useState<File>();
+    const [transcode, setTranscode] = useState(false);
+    const [checking, setChecking] = useState(false);
+    const [message, setMessage] = useState("");
+    const infohash = download?.infohash;
+    const base = `/api/downloads/${infohash}`;
 
     useEffect(() => {
-        if (!props.download) {
-            setVideoFiles([]);
+        if (!infohash || !props.open) {
             return;
         }
 
-        if (prevDownload?.infohash !== props.download?.infohash) {
-            triblerService.getDownloadFiles(props.download.infohash).then((response) => {
-                if (response !== undefined && !isErrorDict(response)) {
-                    setVideoFiles(getStreamableFiles(response).sort((a, b) => (a.name > b.name ? 1 : -1)));
-                } else {
-                    setVideoFiles([]);
-                }
-            });
+        let active = true;
+        triblerService.getDownloadFiles(infohash).then((response) => {
+            if (!active) {
+                return;
+            }
+
+            const videos = response && !isErrorDict(response) ? getStreamableFiles(response) : [];
+            videos.sort((left, right) => left.name.localeCompare(right.name));
+            setFiles(videos);
+            setSelected(videos[0]);
+            setTranscode(false);
+        });
+
+        return () => {
+            active = false;
+        };
+    }, [infohash, props.open]);
+
+    async function switchPlayback() {
+        setMessage("");
+
+        if (!selected || transcode) {
+            setTranscode(false);
+            return;
         }
-    }, [props.download]);
 
-    useEffect(() => {
-        // By default we select the first streamable file in the download.
-        setSelectedFile(videoFiles[0]);
-    }, [videoFiles]);
+        setChecking(true);
+        try {
+            const response = await fetch(`${base}/transcode/${selected.index}`, {method: "HEAD", cache: "no-store"});
 
-    useEffect(() => {
-        setVideoJsOptions((prevOptions) => ({
-            ...prevOptions,
-            sources: [
-                {
-                    src: "/api/downloads/" + props.download?.infohash + "/stream/" + selectedFile?.index,
-                    type: "video/mp4",
-                },
-            ],
-        }));
-    }, [selectedFile]);
+            if (response.ok) {
+                setTranscode(true);
+            } else if (response.status === 503) {
+                setMessage(
+                    t("VideoNeedsFFmpeg", "Place a trusted FFmpeg build in tools/ffmpeg.exe beside Tribler.exe.")
+                );
+            } else {
+                setMessage(t("VideoNeedsFile", "FFmpeg requires a complete local video file."));
+            }
+        } catch {
+            setMessage(t("ToastErrorGenNetworkErr"));
+        } finally {
+            setChecking(false);
+        }
+    }
 
     return (
         <Dialog {...props}>
-            <DialogContent className="sm:max-w-6xl">
+            <DialogContent className="max-h-[95vh] overflow-auto sm:max-w-6xl">
                 <DialogHeader>
-                    <DialogTitle></DialogTitle>
+                    <DialogTitle>{t("Stream")}</DialogTitle>
+                    <DialogDescription>
+                        {transcode
+                            ? t("VideoLive", "FFmpeg plays from the beginning without seeking.")
+                            : t(
+                                  "VideoHelp",
+                                  "If direct playback fails, try FFmpeg after the video finishes downloading."
+                              )}
+                    </DialogDescription>
                 </DialogHeader>
-                <div>
+                <div className="flex min-w-0 flex-wrap gap-2">
                     <Popover open={open} onOpenChange={setOpen}>
                         <PopoverTrigger asChild>
-                            <Button variant="outline" role="combobox" aria-expanded={open} className="justify-between">
-                                {selectedFile
-                                    ? videoFiles.find((videoFile) => videoFile.index === selectedFile.index)?.name
-                                    : "Select video file..."}
+                            <Button
+                                disabled={checking || !files.length}
+                                variant="outline"
+                                role="combobox"
+                                aria-expanded={open}
+                                className="max-w-full justify-between">
+                                <span className="truncate">
+                                    {selected?.name ?? t("VideoSelect", "Select video file")}
+                                </span>
                                 <ChevronsUpDown className="ml-2 h-4 w-4 shrink-0 opacity-50" />
                             </Button>
                         </PopoverTrigger>
                         <PopoverContent className="w-[--radix-popover-trigger-width] p-0">
                             <Command>
-                                <CommandInput placeholder="Search video file..." />
+                                <CommandInput placeholder={t("VideoSelect", "Select video file")} />
                                 <CommandList>
-                                    <CommandEmpty>No video files found.</CommandEmpty>
+                                    <CommandEmpty>{t("VideoEmpty", "No video files found.")}</CommandEmpty>
                                     <CommandGroup>
-                                        {videoFiles.map((videoFile) => (
+                                        {files.map((file) => (
                                             <CommandItem
-                                                key={videoFile.index}
-                                                value={videoFile.name}
-                                                onSelect={(currentName) => {
-                                                    const file = videoFiles.find(
-                                                        (videoFile) => videoFile.name === currentName
-                                                    );
-                                                    console.log("Changed selected video file to " + file?.name);
-                                                    setSelectedFile(file);
+                                                key={file.index}
+                                                value={file.name}
+                                                onSelect={() => {
+                                                    setSelected(file);
+                                                    setTranscode(false);
+                                                    setMessage("");
                                                     setOpen(false);
                                                 }}>
                                                 <Check
                                                     className={cn(
                                                         "mr-2 h-4 w-4",
-                                                        selectedFile?.index === videoFile.index
-                                                            ? "opacity-100"
-                                                            : "opacity-0"
+                                                        selected?.index === file.index ? "opacity-100" : "opacity-0"
                                                     )}
                                                 />
-                                                {videoFile.name}
+                                                {file.name}
                                             </CommandItem>
                                         ))}
                                     </CommandGroup>
@@ -123,68 +139,50 @@ export function VideoDialog(props: VideoDialogProps) {
                             </Command>
                         </PopoverContent>
                     </Popover>
-                    <div className="h-3"></div>
-                    <VideoJS options={videoJsOptions} open={props.open} />
+                    <Button disabled={!selected || checking} type="button" onClick={switchPlayback}>
+                        {transcode ? t("VideoDirect", "Play directly") : t("VideoFFmpeg", "Play with FFmpeg")}
+                    </Button>
                 </div>
+                {message && (
+                    <p role="alert" className="text-sm text-destructive">
+                        {message}
+                    </p>
+                )}
+                {props.open && selected && (
+                    <VideoJS src={`${base}/${transcode ? "transcode" : "stream"}/${selected.index}`} />
+                )}
             </DialogContent>
         </Dialog>
     );
 }
 
-export const VideoJS = (props: {options: any; onReady?: any; open?: boolean}) => {
-    const videoRef = React.useRef(null);
-    const playerRef = React.useRef(null);
-    const {options, onReady} = props;
-    const prevOpen = usePrevious(props.open);
+export function VideoJS({src}: {src: string}) {
+    const videoRef = useRef<HTMLDivElement>(null);
 
-    React.useEffect(() => {
-        // Make sure Video.js player is only initialized once
-        if (!playerRef.current) {
-            // The Video.js player needs to be _inside_ the component el for React 18 Strict Mode.
-            const videoElement = document.createElement("video-js");
-
-            videoElement.classList.add("vjs-big-play-centered");
-            // @ts-ignore
-            videoRef.current.appendChild(videoElement);
-            // @ts-ignore
-            const player = (playerRef.current = videojs(videoElement, options, () => {
-                onReady && onReady(player);
-            }));
-        } else {
-            const player = playerRef.current;
-            // @ts-ignore
-            const src_curr = player.currentSrc();
-            const src_next = options.sources[0].src;
-
-            if ((src_curr !== src_next && props.open) || (props.open && !prevOpen)) {
-                console.log("Setting player source:" + src_next);
-                // @ts-ignore
-                player.autoplay(options.autoplay);
-                // @ts-ignore
-                player.src(options.sources);
-            }
-        }
-    }, [options, videoRef, props.open]);
-
-    // Destroy the player when the dialog closes, or HTTP connections will remain open.
-    // This prevents videofiles from being locked.
     useEffect(() => {
-        if (!props.open) {
-            const player = playerRef.current;
-            // @ts-ignore
-            if (player && !player.isDisposed()) {
-                // @ts-ignore
-                player.dispose();
-                playerRef.current = null;
-            }
-        }
-    }, [props.open]);
+        const container = videoRef.current;
 
-    return (
-        <div data-vjs-player>
-            <div ref={videoRef} />
-        </div>
-    );
-};
+        if (!container) {
+            return;
+        }
+
+        const element = document.createElement("video-js");
+        element.classList.add("vjs-big-play-centered");
+        container.appendChild(element);
+        const player = videojs(element, {
+            autoplay: "play",
+            controls: true,
+            responsive: true,
+            fluid: true,
+            experimentalSvgIcons: true,
+            bigPlayButton: false,
+            sources: [{src, type: "video/mp4"}],
+        });
+
+        return () => player.dispose();
+    }, [src]);
+
+    return <div data-vjs-player ref={videoRef} className="min-w-0" />;
+}
 
 export default VideoJS;

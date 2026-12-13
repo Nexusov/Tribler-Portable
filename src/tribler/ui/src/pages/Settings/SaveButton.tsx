@@ -12,9 +12,10 @@ export default function SaveButton(props: SaveButtonProps) {
     const save = () => {
         (async () => {
             toast.promise(props.onClick(), {
-                loading: "Saving...",
-                success: <b>Settings saved!</b>,
-                error: <b>Couldn't save settings.</b>,
+                loading: t("SettingsSaving", "Saving…"),
+                success: t("SettingsSaved", "Settings saved"),
+                error: (error) =>
+                    error instanceof Error ? error.message : t("SettingsSaveFailed", "Could not save settings"),
             });
         })();
     };

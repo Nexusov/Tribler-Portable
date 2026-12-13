@@ -106,7 +106,11 @@ def smoke(archive: Path) -> None:
             page = first.request("/ui/").decode()
             assert "Tribler Portable" in page
             asset = re.search(r'src="\./(assets/index-[\w-]+\.js)"', page)
-            assert asset and b"StrictAnonymity" in first.request("/ui/" + asset[1])
+            assert asset and b"StrictBlocked" in first.request("/ui/" + asset[1])
+            version = (root / "portable-version.txt").read_text(encoding="ascii").strip()
+            assert version.startswith("v") and f'content="{version}"' in page
+            assert all((root / name).is_file() for name in ("Maintenance.cmd", "Maintenance.ps1"))
+            assert json.loads(first.request("/ui/locales/en_US.json"))["StrictAnonymity"]
             statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]
             assert statistics["endpoint_version"] == "0.1.76"
             assert statistics["socks5_sessions"]

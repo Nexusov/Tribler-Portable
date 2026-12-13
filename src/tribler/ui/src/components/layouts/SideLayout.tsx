@@ -1,4 +1,4 @@
-import {useState} from "react";
+import {Suspense, useState} from "react";
 import {NavLink, Outlet, useLocation, useNavigate} from "react-router-dom";
 import {Header} from "./Header";
 import {Accordion} from "@radix-ui/react-accordion";
@@ -153,7 +153,9 @@ export function SideLayout() {
                 </div>
                 <div className="flex-grow flex flex-col">
                     <div className="flex-grow flex">
-                        <Outlet />
+                        <Suspense fallback={<progress aria-label="Loading" />}>
+                            <Outlet />
+                        </Suspense>
                     </div>
                 </div>
             </div>

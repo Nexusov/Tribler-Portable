@@ -1,0 +1,30 @@
+name: Check upstream Tribler releases
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 7 * * 1'
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  check:
+    if: github.repository == 'Nexusov/Tribler-Portable'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Track a new upstream version in this fork
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/Tribler/tribler/releases/latest --jq .tag_name)
+          [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "Latest upstream release is $tag" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "$tag" == v8.4.3 ]]; then exit 0; fi
+          title="Review upstream Tribler $tag for the portable build"
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state all --search "in:title \"$title\"" --json title --jq '.[].title')
+          if ! grep -Fxq "$title" <<< "$existing"; then
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" \
+              --body "Review https://github.com/Tribler/tribler/releases/tag/$tag and verify profile migration, transfers and packaging before updating the base."
+          fi

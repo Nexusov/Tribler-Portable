@@ -285,9 +285,7 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
         [_setSelectedDownloads]
     );
 
-    useInterval(() => {
-        updateDownloads();
-    }, 5000);
+    useInterval(updateDownloads, 5000);
 
     useEffect(() => {
         updateDownloads();
@@ -308,17 +306,20 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
 
     useEffect(() => {
         // Ensure selectedDownloads is updated. This should happen after updateDownloads finishes.
-        const infohashes = selectedDownloads.map((download) => download.infohash);
-        setSelectedDownloads(downloads.filter((download) => infohashes.includes(download.infohash)));
+        const infohashes = new Set(selectedDownloads.map((download) => download.infohash));
+        setSelectedDownloads(downloads.filter((download) => infohashes.has(download.infohash)));
     }, [downloads]);
+
+    const latestRequest = useRef(0);
 
     async function updateDownloads(infohashes: string[] | undefined = undefined) {
         let infohash = selectedDownloads.length === 1 ? selectedDownloads[0].infohash : "";
         if (infohashes) infohash = infohashes[0] ?? "";
 
         // Don't bother the user on error, just try again later.
+        const request = ++latestRequest.current;
         const response = await triblerService.getDownloads(infohash, !!infohash, !!infohash, !!infohash);
-        if (response !== undefined && !isErrorDict(response)) {
+        if (request === latestRequest.current && response !== undefined && !isErrorDict(response)) {
             const {checkpoints} = response;
             setBlocked(checkpoints.strict_anonymity && checkpoints.all_loaded ? checkpoints.blocked : null);
             setDownloads(
@@ -341,7 +342,10 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
     }, []);
 
     const OnEvent = (event: MessageEvent) => {
-        // If the status of a selected download changes, update downloads immediately.
+        if (document.hidden) {
+            return;
+        }
+
         const message = JSON.parse(event.data);
         const infohashes = selectedDownloadsRef.current.map((download) => download.infohash);
         if (infohashes.includes(message.infohash)) {

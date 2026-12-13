@@ -1,5 +1,5 @@
 import SimpleTable, {getHeader} from "@/components/ui/simple-table";
-import {useEffect, useMemo, useState} from "react";
+import {useEffect, useMemo, useRef, useState} from "react";
 import toast from "react-hot-toast";
 import {triblerService} from "@/services/tribler.service";
 import {isErrorDict} from "@/services/reporting";
@@ -105,7 +105,7 @@ const toggleTree = (tree: FileTreeItem, included: boolean = true) => {
 };
 
 export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & DialogProps) {
-    let {uri, torrent} = props;
+    const {uri, torrent} = props;
 
     const {t} = useTranslation();
 
@@ -116,7 +116,8 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     const [exists, setExists] = useState<boolean>(false);
     const [description, setDescription] = useState<string>("");
     const [files, setFiles] = useState<FileTreeItem[]>([]);
-    const [torrentSize, setTorrentSize] = useState<number>(0);
+    const dialogSignal = useRef<AbortSignal | undefined>(undefined);
+    const [starting, setStarting] = useState(false);
     const [dirspaceStatistics, setDirspaceStatistics] = useState<DirspaceStatistics | undefined>(undefined);
 
     function OnSelectedFilesChange(row: Row<FileTreeItem>) {
@@ -141,40 +142,68 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         auto_managed: undefined,
     });
 
-    useEffect(() => {
-        if (params.selected_files !== undefined) {
-            let total = 0;
-            let remaining = [files[0]];
-            while (remaining.length > 0) {
-                let f = remaining.shift();
-                if (f === undefined) continue;
-                if (params.selected_files.indexOf(f.index) > -1) total += f.size;
-                if (f.subRows !== undefined) remaining = remaining.concat(f.subRows);
-            }
-            setTorrentSize(total);
-        }
-        if (params.destination !== undefined)
-            triblerService.getDirspaceStatistics(params.destination).then((response) => {
-                if (response !== undefined && !isErrorDict(response)) {
-                    setDirspaceStatistics(response);
-                } else {
-                    setDirspaceStatistics(undefined);
+    const torrentSize = useMemo(() => {
+        const selected = new Set(params.selected_files);
+        const remaining = [...files];
+        let total = 0;
+        while (remaining.length) {
+            const file = remaining.pop();
+            if (file?.subRows?.length) {
+                for (const child of file.subRows) {
+                    remaining.push(child);
                 }
-            });
-    }, [params]);
+            } else if (file && selected.has(file.index)) {
+                total += file.size;
+            }
+        }
+        return total;
+    }, [files, params.selected_files]);
+
+    useEffect(() => {
+        const {destination} = params;
+        setDirspaceStatistics(undefined);
+        if (!destination) {
+            return;
+        }
+
+        let current = true;
+        const timer = window.setTimeout(async () => {
+            const usage = await triblerService.getDirspaceStatistics(destination);
+
+            if (current && usage && !isErrorDict(usage)) {
+                setDirspaceStatistics(usage);
+            }
+        }, 200);
+        return () => {
+            current = false;
+            window.clearTimeout(timer);
+        };
+    }, [params.destination]);
 
     const navigate = useNavigate();
 
     useEffect(() => {
+        if (!props.open || (!uri && !torrent)) {
+            return;
+        }
+
         const controller = new AbortController();
+        dialogSignal.current = controller.signal;
 
         async function reload() {
-            // Reset state
+            setSettings(undefined);
+            setDescription("");
+            setWarning(undefined);
+            setStarting(false);
             setMoveCompleted(false);
             setError(undefined);
             setExists(false);
             setFiles([]);
             const newSettings = await triblerService.getSettings();
+            if (controller.signal.aborted) {
+                return;
+            }
+
             if (newSettings === undefined) {
                 setError(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
                 return;
@@ -182,19 +211,26 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 setError(`${t("ToastErrorGetSettings")} ${newSettings.error.message}`);
                 return;
             }
-            const safeSeeding = triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.safeseeding_enabled;
-            const safeDownloading = triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.anonymity_enabled;
-            setSettings(newSettings);
-            setParams((prev) => ({
-                ...prev,
+            const safeSeeding =
+                triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.safeseeding_enabled;
+            const safeDownloading =
+                triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.anonymity_enabled;
+            const initial: DownloadConfig = {
                 destination: newSettings?.libtorrent.download_defaults.saveas ?? "",
                 completed_dir: newSettings?.libtorrent.download_defaults.completed_dir ?? "",
                 anon_hops: safeDownloading ? newSettings.libtorrent.download_defaults.number_hops : 0,
                 safe_seeding: safeSeeding,
                 selected_files: undefined,
                 auto_managed: newSettings?.libtorrent.download_defaults.auto_managed === true,
-            }));
-            setMoveCompleted((newSettings?.libtorrent?.download_defaults.completed_dir ?? "").length > 0);
+            };
+            setSettings(newSettings);
+            setParams(initial);
+            setMoveCompleted(!!initial.completed_dir);
+
+            if (newSettings.libtorrent.ask_download_settings === false && initial.anon_hops) {
+                startDownload(initial);
+                return;
+            }
 
             // Retrieve metainfo
             let response;
@@ -206,7 +242,9 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 magnet_selected_files = new URLSearchParams(uri).get("so");
             }
 
-            if (controller.signal.aborted) return;
+            if (controller.signal.aborted) {
+                return;
+            }
 
             if (response === undefined) {
                 setError(`${t("ToastErrorGetMetainfo")} ${t("ToastErrorGenNetworkErr")}`);
@@ -236,34 +274,60 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         return () => {
             controller.abort();
         };
-    }, [uri, torrent]);
+    }, [props.open, uri, torrent]);
 
-    function OnDownloadClicked(moveEnabled: boolean) {
-        if (!settings) return;
+    async function confirmDownload() {
+        const signal = dialogSignal.current;
 
-        const completed_dir = moveEnabled ? params.completed_dir : "";
+        if (starting || !settings || !signal || signal.aborted) {
+            return;
+        }
 
+        if (
+            params.anon_hops === 0 &&
+            !window.confirm(t("ConfirmDirect", "Direct transfers expose your IP address to peers. Continue?"))
+        ) {
+            return;
+        }
+
+        setStarting(true);
+        const usage =
+            dirspaceStatistics ??
+            (torrentSize && params.destination
+                ? await triblerService.getDirspaceStatistics(params.destination)
+                : undefined);
+
+        if (signal.aborted) {
+            return;
+        }
+
+        if (
+            usage &&
+            !isErrorDict(usage) &&
+            torrentSize > usage.free &&
+            !window.confirm(t("LowSpaceConfirm", "Not enough free space. Continue anyway?"))
+        ) {
+            setStarting(false);
+            return;
+        }
+
+        startDownload({...params, completed_dir: moveCompleted ? params.completed_dir : ""});
+    }
+
+    function startDownload(config: DownloadConfig) {
         if (torrent) {
-            triblerService.startDownloadFromFile(torrent, {...params, completed_dir}).then((response) => {
-                startDownloadCallback(response, t);
-            });
+            triblerService
+                .startDownloadFromFile(torrent, config)
+                .then((response) => startDownloadCallback(response, t));
         } else if (uri) {
-            triblerService.startDownload(uri, {...params, completed_dir}).then((response) => {
-                startDownloadCallback(response, t);
-            });
+            triblerService.startDownload(uri, config).then((response) => startDownloadCallback(response, t));
         }
 
-        if (props.onOpenChange) {
-            props.onOpenChange(false);
-            navigate("/downloads/all");
-        }
+        props.onOpenChange?.(false);
+        navigate("/downloads/all");
     }
 
-    if (props.open && props.onOpenChange && settings?.libtorrent?.ask_download_settings === false) {
-        OnDownloadClicked((settings?.libtorrent?.download_defaults.completed_dir ?? "").length > 0);
-        return <></>;
-    }
-
+    const canStartWithoutMetadata = !!error && uri?.startsWith("magnet:");
     return (
         <Dialog {...props}>
             <DialogContent className="max-w-5xl">
@@ -298,7 +362,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                                 </EasyTooltip>
                             ) : (
                                 <EasyTooltip
-                                    content={`Torrent: ${formatBytes(torrentSize)} Free: ${formatBytes(dirspaceStatistics.used)}`}>
+                                    content={`Torrent: ${formatBytes(torrentSize)} Free: ${formatBytes(dirspaceStatistics.free)}`}>
                                     <Icons.diskusage
                                         disktotal={dirspaceStatistics.total}
                                         diskused={dirspaceStatistics.used}
@@ -427,13 +491,13 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 <div className="flex items-center space-x-2">
                     <Checkbox
                         checked={params.only_metadata}
-                        hidden={files.length !== 0}
+                        hidden={!canStartWithoutMetadata}
                         onCheckedChange={(value) => setParams({...params, only_metadata: !!value})}
                         id="only_metadata"
                     />
                     <label
                         htmlFor="only_metadata"
-                        hidden={files.length !== 0}
+                        hidden={!canStartWithoutMetadata}
                         className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                         {t("StopAfterMetadata")}
                     </label>
@@ -445,8 +509,12 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                             <label className="whitespace-pre-line text-xs self-center">{warning}</label>
                         </div>
                     )}
-                    <Button variant="outline" type="submit" onClick={() => OnDownloadClicked(moveCompleted)} disabled={exists}>
-                        {t("Download")}
+                    <Button
+                        variant="outline"
+                        type="submit"
+                        onClick={confirmDownload}
+                        disabled={exists || !settings || starting || (!files.length && !canStartWithoutMetadata)}>
+                        {canStartWithoutMetadata ? t("StartMagnet", "Start magnet without metadata") : t("Download")}
                     </Button>
                     <DialogClose asChild>
                         <Button variant="outline" type="button">

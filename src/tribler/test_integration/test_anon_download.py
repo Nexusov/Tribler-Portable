@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from asyncio import sleep
+from copy import deepcopy
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
@@ -16,7 +17,7 @@ from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, PEER_FLAG_EXIT_HTTP, PEER_FLAG_
 from ipv8_rust_tunnels import Endpoint as RustEndpoint
 
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig
-from tribler.core.libtorrent.download_manager.download_manager import DownloadManager
+from tribler.core.libtorrent.download_manager.download_manager import DownloadManager, StrictAnonymityError
 from tribler.core.libtorrent.download_manager.download_state import DownloadStatus
 from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.libtorrent.torrents import create_torrent_file
@@ -120,10 +121,14 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         super().setUp()
 
         downloader_config = MockTriblerConfigManager()
+        downloader_config.configuration = deepcopy(downloader_config.configuration)
         downloader_config.set("libtorrent/dht", False)
+        downloader_config.set("libtorrent/download_defaults/strict_anonymity", True)
         self.download_manager_downloader = MockDownloadManager(downloader_config, Notifier())
 
         seeder_config = MockTriblerConfigManager()
+        seeder_config.configuration = deepcopy(seeder_config.configuration)
+        seeder_config.set("libtorrent/listen_interface", "127.0.0.1")
         seeder_config.set("libtorrent/dht", False)
         seeder_config.set("libtorrent/upnp", False)
         seeder_config.set("libtorrent/natpmp", False)
@@ -179,6 +184,7 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         """
         dest_dir = self.temporary_directory()
         defaults = MockTriblerConfigManager()
+        defaults.configuration = deepcopy(defaults.configuration)
         defaults.set("libtorrent/download_defaults/saveas", dest_dir)
         defaults.set("state_dir", dest_dir)
         config = DownloadConfig.from_defaults(defaults)
@@ -231,15 +237,45 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
 
         return download
 
+    async def test_no_direct_transfer_without_circuits(self) -> None:
+        """
+        The reachable seeder must remain unused until the tunnel can be built.
+        """
+        infohash = await self.start_seeding()
+        download = await self.start_anon_download(infohash)
+        handle = await download.get_handle()
+        node = self.overlay(DOWNLOADER)
+        self.assertTrue(self.download_manager_downloader.strict_anonymity)
+        self.assertEqual(node.count_circuits(hops=2), 0)
+        # Attempt an explicit peer connection before the relay and exit are known.
+        handle.connect_peer(next(iter(node.bittorrent_peers[download])))
+        await sleep(2)
+        self.assertFalse(handle.status().has_metadata)
+        self.assertEqual(handle.status().total_payload_download, 0)
+        self.assertFalse(self.download_manager_downloader.has_session(0))
+
     async def test_anon_download(self) -> None:
         """
-        Test a plain anonymous download with an exit node.
+        A failed SOCKS check must leave the same download available for a two-hop retry.
         """
         await self.introduce_nodes()
         infohash = await self.start_seeding()
+        manager = self.download_manager_downloader
+        ports = manager.socks_listen_ports
+        manager.socks_listen_ports = []
+        config = DownloadConfig.from_defaults(manager.config)
+        config.set_hops(2)
+        with self.assertRaises(StrictAnonymityError):
+            await manager.start_download(tdef=FakeTDef(info_hash=infohash), config=config)
+        self.assertIsNone(manager.get_download(infohash))
+        self.assertFalse(manager.has_session(0))
+
+        manager.socks_listen_ports = ports
         download = await self.start_anon_download(infohash)
         await download.wait_for_status(DownloadStatus.SEEDING)
-        session = await self.download_manager_downloader.get_session(2)
+        self.assertEqual(download.config.get_hops(), 2)
+        self.assertFalse(manager.has_session(0))
+        session = await manager.get_session(2)
         settings = session.get_settings()
         for key in ("anonymous_mode", "proxy_peer_connections", "proxy_tracker_connections"):
             self.assertTrue(settings[key], key)

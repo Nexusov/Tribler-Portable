@@ -51,6 +51,8 @@ export interface Settings {
     libtorrent: {
         socks_listen_ports: number[];
         listen_interface: string;
+        listen_interface_v6?: string;
+        port_v6?: number;
         port: number;
         proxy_type: number;
         proxy_server: string;

@@ -1,5 +1,5 @@
 import {createHashRouter, Await, useRouteError} from "react-router-dom";
-import {Suspense} from "react";
+import {lazy, Suspense} from "react";
 import {SideLayout} from "./components/layouts/SideLayout";
 import {
     filterActive,
@@ -16,21 +16,21 @@ import Dashboard from "./pages/Dashboard";
 import Downloads from "./pages/Downloads";
 import Search from "./pages/Search";
 import Popular from "./pages/Popular";
-import GeneralSettings from "./pages/Settings/General";
-import Connection from "./pages/Settings/Connection";
-import Bandwidth from "./pages/Settings/Bandwidth";
-import Seeding from "./pages/Settings/Seeding";
-import Anonymity from "./pages/Settings/Anonymity";
-import Debugging from "./pages/Settings/Debugging";
-import Versions from "./pages/Settings/Versions";
-import GeneralDebug from "./pages/Debug/General";
-import IPv8 from "./pages/Debug/IPv8";
-import Tunnels from "./pages/Debug/Tunnels";
-import DHT from "./pages/Debug/DHT";
-import Libtorrent from "./pages/Debug/Libtorrent";
-import Asyncio from "./pages/Debug/Asyncio";
-import Popularity from "./pages/Debug/Popularity";
-import Interface from "./pages/Settings/Interface";
+const GeneralSettings = lazy(() => import("./pages/Settings/General"));
+const Connection = lazy(() => import("./pages/Settings/Connection"));
+const Bandwidth = lazy(() => import("./pages/Settings/Bandwidth"));
+const Seeding = lazy(() => import("./pages/Settings/Seeding"));
+const Anonymity = lazy(() => import("./pages/Settings/Anonymity"));
+const Debugging = lazy(() => import("./pages/Settings/Debugging"));
+const Versions = lazy(() => import("./pages/Settings/Versions"));
+const GeneralDebug = lazy(() => import("./pages/Debug/General"));
+const IPv8 = lazy(() => import("./pages/Debug/IPv8"));
+const Tunnels = lazy(() => import("./pages/Debug/Tunnels"));
+const DHT = lazy(() => import("./pages/Debug/DHT"));
+const Libtorrent = lazy(() => import("./pages/Debug/Libtorrent"));
+const Asyncio = lazy(() => import("./pages/Debug/Asyncio"));
+const Popularity = lazy(() => import("./pages/Debug/Popularity"));
+const Interface = lazy(() => import("./pages/Settings/Interface"));
 
 var raiseUnhandledError: (reason?: any) => void;
 const errorPromise = new Promise(function (resolve, reject) {

@@ -22,25 +22,22 @@ WHEELS = {
     "65/fc/67376d03365c9b9ff62872dd4c73714ad78d28091675f45a6c31cf9a3fe0/libtorrent-2.1.3-cp312-cp312-win_amd64.whl":
         "9cb8cbf4dc96b9570908d3db606bd2d50cd951b9568e7b7c0fb95e13734929e9",
 }
-MODULES = (
-    "tribler/portable_paths.py",
-    "tribler/core/components.py",
-    "tribler/core/notifier.py",
-    "tribler/core/session.py",
-    "tribler/core/tunnel/community.py",
-    "tribler/core/tunnel/discovery.py",
-    "tribler/core/restapi/events_endpoint.py",
-    "tribler/core/restapi/settings_endpoint.py",
-    "tribler/core/restapi/statistics_endpoint.py",
-    "tribler/core/libtorrent/download_manager/download.py",
-    "tribler/core/libtorrent/restapi/downloads_endpoint.py",
-    "tribler/core/libtorrent/restapi/torrentinfo_endpoint.py",
-    "tribler/core/libtorrent/download_manager/download_config.py",
-    "tribler/core/libtorrent/download_manager/download_manager.py",
-    "tribler/core/libtorrent/download_manager/download_state.py",
-    "tribler/core/restapi/webui_endpoint.py",
-    "tribler/core/versioning/manager.py",
-)
+VERSION = (HERE / "portable-version.txt").read_text(encoding="ascii").strip()
+
+
+def package_sources(root: Path) -> None:
+    """Ship every tracked runtime module, including new modules added to the fork."""
+    files = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", "src/tribler/*.py"], cwd=REPO
+    ).decode("utf-8").split("\0")
+    for name in filter(None, files):
+        path = Path(name).relative_to("src")
+        if path.parts[1] in {"ui", "test_unit", "test_integration"}:
+            continue
+        compile_module(SRC / path, (root / "lib" / path).with_suffix(".pyc"))
+        target = root / "tribler_source" / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(SRC / path, target)
 
 
 def compile_module(source: Path, target: Path) -> None:
@@ -79,13 +76,11 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
 
     subprocess.run([seven_zip, "x", str(installer), f"-o{root}", "-y", "-x!$PLUGINSDIR", "-x!Uninstall.exe.nsis",
                     "-x!tribler.nsi", "-x!lib/ipv8/*", "-x!lib/ipv8_rust_tunnels/*", "-x!lib/libtorrent/*",
-                    "-x!lib/tribler/core/tunnel/payload.pyc", "-x!tribler_source/tribler/core/tunnel/payload.py",
+                    "-x!lib/tribler/core/*", "-x!tribler_source/tribler/core/*",
                     "-x!lib/tribler/ui/dist/*", "-x!tribler_source/tribler/ui/dist/*"], check=True)
     lib = root / "lib"
     install_network_stack(lib, cache)
-    for module in MODULES:
-        compile_module(SRC / module, (lib / module).with_suffix(".pyc"))
-        shutil.copyfile(SRC / module, root / "tribler_source" / module)
+    package_sources(root)
 
     compile_module(SRC / "run_tribler.py", lib / "tribler/run.pyc")
     shutil.copyfile(SRC / "run_tribler.py", root / "tribler_source/run_tribler.py")
@@ -106,6 +101,14 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
 
     for folder in (lib, root / "tribler_source"):
         shutil.copytree(SRC / "tribler/ui/dist", folder / "tribler/ui/dist", dirs_exist_ok=True)
+        page = folder / "tribler/ui/dist/index.html"
+        html = page.read_text(encoding="utf-8")
+        if 'name="portable-version"' not in html:
+            raise ValueError("Rebuild the Web UI before packaging")
+        page.write_text(html.replace("PORTABLE_VERSION", VERSION), encoding="utf-8")
+    for name in ("Maintenance.cmd", "Maintenance.ps1"):
+        shutil.copyfile(HERE / "maintenance" / name, root / name)
+    shutil.copyfile(HERE / "portable-version.txt", root / "portable-version.txt")
     shutil.copyfile(REPO / "LICENSE.txt", root / "LICENSE.txt")
     shutil.copyfile(HERE / "README.md", root / "README.md")
     (root / "portable.ini").write_text("[Tribler]\nPortable=1\n", encoding="ascii")

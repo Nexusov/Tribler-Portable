@@ -13,6 +13,7 @@ from typing import NotRequired, TypedDict
 
 from ipv8.configuration import default as ipv8_default_config
 
+from tribler.portable_paths import atomic_text
 from tribler.upgrade_script import TO
 
 logger = logging.getLogger(__name__)
@@ -169,6 +170,8 @@ class LibtorrentConfig(TypedDict):
 
     socks_listen_ports: list[int]
     listen_interface: str
+    listen_interface_v6: str
+    port_v6: int
     port: int
     proxy_type: int
     proxy_server: str
@@ -311,6 +314,8 @@ DEFAULT_CONFIG = {
     "libtorrent": LibtorrentConfig(
         socks_listen_ports=[0, 0, 0, 0, 0],
         listen_interface="0.0.0.0",
+        listen_interface_v6="",
+        port_v6=0,
         port=0,
         proxy_type=0,
         proxy_server="",
@@ -422,7 +427,7 @@ class TriblerConfigManager:
         """
         Write the configuration to disk.
         """
-        with open(self.config_file, "w") as f:
+        with atomic_text(self.config_file, sync=True) as f:
             json.dump(self.configuration, f, indent=4)
 
     def get(self, option: str) -> dict | list | str | float | bool | None:

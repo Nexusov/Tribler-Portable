@@ -1,6 +1,7 @@
 import {DownloadList} from "@/models/download.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
 import {File as BTFile} from "@/models/file.model";
+import type {FilePriority, FileRename} from "@/models/file.types";
 import {Path} from "@/models/path.model";
 import {GuiSettings, Settings} from "@/models/settings.model";
 import {Torrent} from "@/models/torrent.model";
@@ -42,7 +43,8 @@ export class TriblerService {
     }
 
     addResponseInterceptor(callback: (value: AxiosResponse<any, any>) => AxiosResponse<any, any>) {
-        this.http.interceptors.response.use(callback);
+        const id = this.http.interceptors.response.use(callback);
+        return () => this.http.interceptors.response.eject(id);
     }
 
     isOnline() {
@@ -214,6 +216,22 @@ export class TriblerService {
     async setDownloadFiles(infohash: string, selected_files: number[]): Promise<undefined | ErrorDict | boolean> {
         try {
             return (await this.http.patch(`/downloads/${infohash}`, {selected_files: selected_files})).data.modified;
+        } catch (error) {
+            return formatAxiosError(error as Error | AxiosError);
+        }
+    }
+
+    async setDownloadFilePriority({infohash, index, priority}: FilePriority): Promise<undefined | ErrorDict | boolean> {
+        try {
+            return (await this.http.patch(`/downloads/${infohash}`, {file_priority: [index, priority]})).data.modified;
+        } catch (error) {
+            return formatAxiosError(error as Error | AxiosError);
+        }
+    }
+
+    async renameFile({infohash, index, name}: FileRename): Promise<undefined | ErrorDict | boolean> {
+        try {
+            return (await this.http.put(`/downloads/${infohash}/rename/${index}`, {name})).data.success;
         } catch (error) {
             return formatAxiosError(error as Error | AxiosError);
         }

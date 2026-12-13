@@ -7,9 +7,10 @@ from copy import deepcopy
 from os import name
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig
+from tribler.core.libtorrent.download_manager.download_manager import upgrade_checkpoint
 from tribler.core.versioning.manager import VersioningManager
 from tribler.portable_paths import configure_portable_paths
 from tribler.tribler_config import TriblerConfigManager
@@ -32,6 +33,33 @@ class PortablePathsTest(unittest.TestCase):
         configure_portable_paths(settings, self.root)
         settings.set("state_dir", str(state))
         return settings
+
+    def test_only_legacy_file_selections_need_a_rewrite(self) -> None:
+        config = DownloadConfig.from_defaults(self.load())
+        config.config["download_defaults"]["selected_file_indexes"] = "[1, 23]"
+        self.assertTrue(upgrade_checkpoint(config))
+        self.assertEqual(config.get_selected_files(), [1, 23])
+        self.assertFalse(upgrade_checkpoint(config))
+
+    def test_interrupted_settings_save_preserves_previous_file(self) -> None:
+        settings = self.load()
+        settings.write()
+        previous = settings.config_file.read_bytes()
+        with patch("tribler.tribler_config.json.dump", side_effect=OSError("Disk full")):
+            with self.assertRaises(OSError):
+                settings.write()
+        self.assertEqual(settings.config_file.read_bytes(), previous)
+
+    def test_interrupted_checkpoint_preserves_previous_file(self) -> None:
+        download = DownloadConfig.from_defaults(self.load())
+        path = self.root / "Data" / "example.conf"
+        download.write(str(path))
+        previous = path.read_bytes()
+        with patch.object(download.config, "write", side_effect=OSError("Disk full")):
+            with self.assertRaises(OSError):
+                download.write(str(path))
+        self.assertEqual(path.read_bytes(), previous)
+        self.assertFalse(list(path.parent.glob("*.tmp")))
 
     def test_incomplete_profile_cannot_fall_back_to_system_downloads(self) -> None:
         path = self.root / "Data/8.0/configuration.json"

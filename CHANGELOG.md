@@ -1,0 +1,19 @@
+# Tribler Portable
+
+## [1.0.0](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.0)
+
+* Start independent versioning on the Tribler 8.4.3 base.
+* Add verified updates, backups, restore, installed profile import and temporary file cleanup.
+* Load the player, charts and settings on demand. Pause periodic UI requests in background tabs.
+* Add per-file priorities, renaming, disk space warnings and optional FFmpeg playback.
+* Preserve priorities after playback and write settings and transfer checkpoints atomically.
+* Add IPv6 listening for direct transfers and confirm direct downloads.
+* Promote libtorrent 2.1.3, Rust tunnels 0.1.76 and optional tunnel enforcement to stable.
+
+## [8.4.3 portable 2](https://github.com/Nexusov/Tribler-Portable/releases/tag/v8.4.3-portable.2)
+
+Preview of the updated network libraries and optional tunnel enforcement.
+
+## [8.4.3 portable 1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v8.4.3-portable.1)
+
+First portable Windows build with a separate profile, movable downloads and startup fixes.

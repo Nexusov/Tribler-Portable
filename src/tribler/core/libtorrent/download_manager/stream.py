@@ -56,6 +56,9 @@ class Stream:
         self.buffer_size: int = 0
         self.piece_length: int = 0
         self.cursor_pieces: dict[int, list[int]] = {}
+        self.reader: StreamReader | None = None
+        self.original_file_priorities: list[int] | None = None
+        self.original_piece_priorities: list[int] | None = None
 
     async def enable(self, file_index: int = 0,
                      buffer_position: int | None = None, buffer_percent: float = BUFFER_PERCENT,
@@ -90,8 +93,12 @@ class Stream:
             await sleep(1)
             status = self.download.get_state().get_status()
 
-        # Give the selected file a high priority
-        file_priorities: list[int] = self.download.get_file_priorities()
+        # A browser can open several ranges before it closes the previous one.
+        if self.original_file_priorities is None:
+            managed = self.download.tdef.atp.file_priorities
+            self.original_file_priorities = managed if len(managed) == num_files else self.download.get_file_priorities()
+            self.original_piece_priorities = self.download.get_piece_priorities()
+        file_priorities = self.original_file_priorities.copy()
         file_priorities[file_index] = 7
         self.download.set_file_priorities(file_priorities)
 
@@ -214,17 +221,24 @@ class Stream:
             pieces = list(range(len(piece_priorities)))
         for piece in pieces:
             self.download.reset_piece_deadline(piece)
-        self.download.set_piece_priorities([priority] * len(pieces))
-        file_priorities: list[int] = self.download.get_file_priorities()
-        file_priorities[self.file_index] = 4
-        self.download.set_file_priorities(file_priorities)
+            piece_priorities[piece] = priority
+        self.download.set_piece_priorities(piece_priorities)
 
     def close(self) -> None:
         """
         Closes the Stream.
         """
         self.cursor_pieces.clear()
-        self.reset_priorities()
+        self.reader = None
+        if self.download.stream is self:
+            self.download.stream = None
+        if self.original_file_priorities is not None:
+            self.download.set_file_priorities(self.original_file_priorities)
+            self.original_file_priorities = None
+        if self.original_piece_priorities is not None:
+            self.download.clear_piece_deadlines()
+            self.download.set_piece_priorities(self.original_piece_priorities)
+            self.original_piece_priorities = None
 
 
 class StreamReader:
@@ -239,6 +253,7 @@ class StreamReader:
         """
         self._logger = logging.getLogger(self.__class__.__name__)
         self.stream = stream
+        self.stream.reader = self
         self.file: BufferedReader | None = None
         self.start_offset = self.seek_offset = start_offset
 
@@ -260,11 +275,13 @@ class StreamReader:
         """
         Opens the file in the filesystem until its ready and seeks to seek_offset.
         """
-        if self.stream.file_name is None:
+        if self.stream.file_name is None or self.stream.reader is not self:
             raise NotStreamingError
 
         while not self.stream.file_name.exists():
             await sleep(1)
+            if self.stream.reader is not self:
+                raise NotStreamingError
 
         self.file = open(self.stream.file_name, "rb")  # noqa: SIM115, ASYNC230
         self.file.seek(self.seek_offset)
@@ -299,7 +316,7 @@ class StreamReader:
         Reads piece_length bytes starting from the current seek position.
         """
         # Do we need to stop reading?
-        if self.start_offset not in self.stream.cursor_pieces or not self.file:
+        if self.stream.reader is not self or self.start_offset not in self.stream.cursor_pieces or not self.file:
             return b""
 
         await self.seek(self.seek_offset)
@@ -327,6 +344,5 @@ class StreamReader:
             self.file.close()
             self.file = None
 
-        pieces = self.stream.cursor_pieces.pop(self.start_offset, None)
-        if pieces:
-            self.stream.reset_priorities(pieces)
+        if self.stream.reader is self:
+            self.stream.close()

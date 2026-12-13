@@ -19,7 +19,7 @@ export function Search() {
                     return response;
                 }
             }}
-            onChange={(query) => navigate("/search?query=" + query)}
+            onChange={(query) => navigate("/search?query=" + encodeURIComponent(query), {replace: true})}
         />
     );
 }

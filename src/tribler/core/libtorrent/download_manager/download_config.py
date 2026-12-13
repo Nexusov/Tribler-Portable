@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 import libtorrent as lt
 
-from tribler.portable_paths import portable_path, portable_root
+from tribler.portable_paths import atomic_text, portable_path, portable_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -157,7 +157,7 @@ class DownloadConfig:
         """
         Write the contents of this config to a file.
         """
-        with open(filename, "w", encoding="utf-8" if self.root else None) as f:
+        with atomic_text(Path(filename)) if self.root else open(filename, "w") as f:
             self.config.write(f)
 
     def set_dest_dir(self, path: Path | str) -> None:

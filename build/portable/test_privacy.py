@@ -38,6 +38,21 @@ class StrictDownloadTests(unittest.IsolatedAsyncioTestCase):
         self.addAsyncCleanup(manager.shutdown_task_manager)
         return manager
 
+    async def test_direct_listeners_survive_session_restore(self) -> None:
+        self.settings.set("libtorrent/download_defaults/strict_anonymity", False)
+        for option in ("dht", "lsd", "upnp", "natpmp"):
+            self.settings.set(f"libtorrent/{option}", False)
+        self.settings.set("libtorrent/listen_interface", "127.0.0.1")
+        self.settings.set("libtorrent/port", 49161)
+        self.settings.set("libtorrent/listen_interface_v6", "::1")
+        self.settings.set("libtorrent/port_v6", 49162)
+        manager = self.make_manager()
+        manager.state_dir.mkdir(parents=True, exist_ok=True)
+        saved = lt.session({"listen_interfaces": "127.0.0.1:0", "enable_dht": False})
+        (manager.state_dir / "lt.state").write_bytes(lt.bencode(saved.save_state()))
+        session = manager.create_session()
+        self.assertEqual("127.0.0.1:49161,[::1]:49162", session.get_settings()["listen_interfaces"])
+
     async def test_setting_is_read_once_per_session(self) -> None:
         self.settings.set("libtorrent/download_defaults/strict_anonymity", False)
         self.assertTrue(self.manager.strict_anonymity)

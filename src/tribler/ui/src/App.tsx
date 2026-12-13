@@ -3,7 +3,6 @@ import {ThemeProvider} from "./contexts/ThemeContext";
 import {router} from "./Router";
 import {Button} from "@/components/ui/button";
 import {useTranslation} from "react-i18next";
-import {triblerService} from "@/services/tribler.service";
 
 import "./i18n";
 
@@ -15,43 +14,15 @@ function collapseError() {
     }
 }
 
+const issues = "https://github.com/Nexusov/Tribler-Portable/issues";
+
 function reportError() {
-    const error_popup_text = document.querySelector("#error_popup_text");
-    if (error_popup_text) {
-        const err_text =
-            "Hi! I was using Tribler " +
-            (triblerService.version || "uninitialized") +
-            " and THIS happened! :cry:\r\n```\r\n" +
-            error_popup_text.textContent +
-            "\r\n```";
-        const url = encodeURI("https://github.com/Tribler/tribler/issues/new?body=" + err_text);
-        window.open(url, "_blank")?.focus();
-    }
+    window.open(issues + "/new/choose", "_blank", "noopener,noreferrer");
     collapseError();
 }
 
 function searchError() {
-    const error_popup_text = document.querySelector("#error_popup_text");
-    if (error_popup_text?.textContent) {
-        const err_lines = error_popup_text.textContent.split(/\r?\n/);
-        var url = "";
-
-        if (err_lines.length > 1) {
-            const err_file_raw = err_lines[err_lines.length - 4];
-            const last_f_name = Math.max(err_file_raw.lastIndexOf("/"), err_file_raw.lastIndexOf("\\"));
-            const err_file = err_file_raw
-                .substring(last_f_name + 1)
-                .replace(/"/g, "")
-                .replace(/,/g, "");
-
-            const err_exception = err_lines[err_lines.length - 2];
-
-            url = encodeURI("https://github.com/Tribler/tribler/issues?q=is:issue+" + err_file + "+" + err_exception);
-        } else {
-            url = encodeURI("https://github.com/Tribler/tribler/issues?q=is:issue+" + error_popup_text.textContent);
-        }
-        window.open(url, "_blank")?.focus();
-    }
+    window.open(issues, "_blank", "noopener,noreferrer");
 }
 
 export default function App() {

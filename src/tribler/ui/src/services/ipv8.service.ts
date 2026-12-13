@@ -26,7 +26,8 @@ export class IPv8Service {
     }
 
     addResponseInterceptor(callback: (value: AxiosResponse<any, any>) => AxiosResponse<any, any>) {
-        this.http.interceptors.response.use(callback);
+        const id = this.http.interceptors.response.use(callback);
+        return () => this.http.interceptors.response.eject(id);
     }
 
     async enableDrift(enable: boolean): Promise<undefined | ErrorDict | boolean> {

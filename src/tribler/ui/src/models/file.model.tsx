@@ -4,6 +4,7 @@ import {CheckedState} from "@radix-ui/react-checkbox";
 
 export interface File {
     index: number;
+    priority?: number;
     name: string;
     size: number;
     included: boolean;
@@ -12,6 +13,7 @@ export interface File {
 
 export interface FileTreeItem {
     index: number;
+    priority?: number;
     name: string;
     size: number;
     downloaded?: number;

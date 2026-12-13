@@ -1,14 +1,19 @@
 ---
-name: Bug report
-about: Create a report to help us improve
-title: ''
-labels: 'priority: unknown'
-assignees: ''
-
+name: Portable bug report
+about: Report a reproducible problem in the Windows portable build
+title: ""
+labels: bug
 ---
 
-**Traceback and/or steps to reproduce**
+Remove personal paths, IP addresses, API keys, tracker URLs and torrent names.
+Do not upload your profile, torrent files or unedited logs.
 
-```python
-Insert your traceback here!
-```
+**Portable version and Windows version**
+
+**Storage type** (local disk or removable drive)
+
+**Steps to reproduce using a test file**
+
+**Expected behavior**
+
+**Actual behavior**

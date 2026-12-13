@@ -1,10 +1,12 @@
 ---
 name: Question
-about: Ask for clarification of properties or the use of this project
+about: Ask about Tribler Portable on Windows
 title: ''
 labels: question
-assignees: ''
-
 ---
+
+**What would you like to know?**
+
+Include your portable version. Omit private paths, tracker URLs, API keys and unedited logs.
 
 

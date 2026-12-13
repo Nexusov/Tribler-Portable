@@ -17,7 +17,7 @@ from collections import defaultdict
 from collections.abc import Callable
 from contextlib import suppress
 from functools import lru_cache
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING, Any, TypedDict, cast
 
 import libtorrent as lt
@@ -39,6 +39,9 @@ if TYPE_CHECKING:
 
 Getter = Callable[[Any], Any]
 logger = logging.getLogger(__name__)
+DEFAULT_FILE_PRIORITY = 4
+MAX_FILE_PRIORITY = 7
+RENAME_TIMEOUT = 15
 
 
 class SaveResumeDataError(Exception):
@@ -149,6 +152,7 @@ class Download(TaskManager):
 
         self.tdef = tdef
         self.handle: lt.torrent_handle | None = None
+        self.pending_rename: tuple[int, str, Future[bool]] | None = None
         self.state_dir = state_dir
         self.download_manager = download_manager
         self.notifier = notifier
@@ -183,6 +187,8 @@ class Download(TaskManager):
         self.future_removed = self.wait_for_alert("torrent_removed_alert")
         self.future_finished = self.wait_for_alert("torrent_finished_alert")
         self.future_metainfo = self.wait_for_alert("metadata_received_alert")
+        self.alert_handlers["file_renamed_alert"].append(self.on_file_rename)
+        self.alert_handlers["file_rename_failed_alert"].append(self.on_file_rename)
 
         if self.download_manager.config.get("libtorrent/check_after_complete"):
             self.register_task("Recheck torrent after finish", self._recheck_after_finish)
@@ -422,6 +428,9 @@ class Download(TaskManager):
         self.tdef.atp.version = alert.params.version
         if alert.params.ti is not None and alert.params.ti.is_valid():
             self.tdef.atp.ti = alert.params.ti
+            # Resume data keeps local names separate from the original metadata.
+            for index, name in self.tdef.atp.renamed_files.items():
+                self.tdef.atp.ti.rename_file(index, name)
         self.tdef.atp.trackerid = alert.params.trackerid
         self.tdef.atp.flags = alert.params.flags
         self.tdef.atp.info_hash = alert.params.info_hash
@@ -544,9 +553,11 @@ class Download(TaskManager):
 
         if self.handle is not None:  # Ditto, but we prefer ``lt_status`` info because the handle has function calls.
             self.tdef.atp.download_limit = self.handle.download_limit()
-            self.tdef.atp.file_priorities = self.handle.get_file_priorities()
             self.tdef.atp.http_seeds = self.handle.http_seeds()
-            self.tdef.atp.piece_priorities = self.handle.get_piece_priorities()
+            # Streaming temporarily changes libtorrent priorities, not user preferences.
+            if self.stream is None:
+                self.tdef.atp.file_priorities = self.handle.get_file_priorities()
+                self.tdef.atp.piece_priorities = self.handle.get_piece_priorities()
             self.tdef.atp.upload_limit = self.handle.upload_limit()
             self.tdef.atp.url_seeds = self.handle.url_seeds()
             trackers = []
@@ -761,7 +772,8 @@ class Download(TaskManager):
             self.tdef.atp.completed_time = 0
 
     @check_handle(None)
-    def set_selected_files(self, handle: lt.torrent_handle, selected_files: list[int] | None = None, prio: int = 4,
+    def set_selected_files(self, handle: lt.torrent_handle, selected_files: list[int] | None = None,
+                           prio: int = DEFAULT_FILE_PRIORITY,
                            force: bool = False) -> None:
         """
         Set the selected files. If the selected files is None or empty, all files will be selected.
@@ -775,11 +787,81 @@ class Download(TaskManager):
                 self.config.set_selected_files(selected_files)
             total_files = self.tdef.torrent_info.num_files()
 
-            if selected_files is None:
-                selected_files = list(range(total_files))
+            selected = range(total_files) if selected_files is None else selected_files
+            saved = self.tdef.atp.file_priorities
+            priorities = [0] * total_files
+            for index in selected:
+                if 0 <= index < total_files:
+                    priorities[index] = saved[index] if index < len(saved) and saved[index] else prio
+            self.set_file_priorities(priorities)
+            self.tdef.atp.file_priorities = priorities
 
-            self.set_file_priorities([prio if index in selected_files else 0 for index in range(total_files)])
-        return
+    def _file_edit_handle(self) -> lt.torrent_handle:
+        """A reader owns file priorities until its stream closes."""
+        if self.pending_rename or not self.handle or not self.handle.is_valid() or self.stream is not None:
+            raise ValueError("File is busy or unavailable.")
+        return self.handle
+
+    def change_file_priority(self, index: int, priority: int) -> None:
+        """Adjust a selected file without changing which files will be downloaded."""
+        selected = self.config.get_selected_files()
+        if index not in self.tdef.get_file_indices() or (selected is not None and index not in selected):
+            raise ValueError("Select the file before changing its priority.")
+        if not 1 <= priority <= MAX_FILE_PRIORITY:
+            raise ValueError("File priority must be between 1 and 7.")
+        handle = self._file_edit_handle()
+        priorities = self.tdef.atp.file_priorities
+        if len(priorities) <= index:
+            priorities.extend([DEFAULT_FILE_PRIORITY] * (index + 1 - len(priorities)))
+        handle.file_priority(index, priority)
+        priorities[index] = priority
+        self.tdef.atp.file_priorities = priorities
+
+    def local_file_name(self, index: int, name: str) -> str:
+        """Restrict local renames to an unused filename within the original folder."""
+        info = self.tdef.torrent_info
+        if info is None or index not in self.tdef.get_file_indices():
+            raise ValueError("Unknown file.")
+        if (not name or name.endswith((" ", ".")) or PureWindowsPath(name).is_reserved()
+                or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in name)):
+            raise ValueError("Enter a valid filename without a path.")
+        target = Path(info.file_at(index).path).with_name(name)
+        if target.is_absolute() or ".." in target.parts:
+            raise ValueError("Invalid destination.")
+        if any(Path(info.file_at(other).path) == target for other in range(info.num_files()) if other != index):
+            raise ValueError("Another torrent file already uses this name.")
+        if (self.config.get_dest_dir() / target).exists():
+            raise ValueError("A file with this name already exists.")
+        return target.as_posix()
+
+    async def rename_file(self, index: int, name: str) -> None:
+        """Wait for libtorrent to accept the rename before reporting success."""
+        handle = self._file_edit_handle()
+        target = self.local_file_name(index, name)
+        done: Future[bool] = asyncio.get_running_loop().create_future()
+        self.pending_rename = (index, target, done)
+        try:
+            handle.rename_file(index, target)
+        except RuntimeError:
+            self.pending_rename = None
+            raise
+        if not await wait_for(asyncio.shield(done), timeout=RENAME_TIMEOUT):
+            raise ValueError("The file could not be renamed.")
+        await self.checkpoint()
+
+    def on_file_rename(self, alert: lt.file_renamed_alert | lt.file_rename_failed_alert) -> None:
+        """Keep local paths and resume metadata in sync, even if the request timed out."""
+        if not self.pending_rename or self.pending_rename[0] != alert.index:
+            return
+        index, name, done = self.pending_rename
+        self.pending_rename = None
+        if hasattr(alert, "error"):
+            done.set_result(False)
+            return
+        self.tdef.atp.renamed_files = {**self.tdef.atp.renamed_files, index: name}
+        if self.tdef.torrent_info is not None:
+            self.tdef.torrent_info.rename_file(index, name)
+        done.set_result(True)
 
     @check_handle(False)
     def move_storage(self, handle: lt.torrent_handle, new_dir: Path) -> bool:
@@ -953,6 +1035,9 @@ class Download(TaskManager):
         Shut down the download.
         """
         self._logger.info("Shutting down...")
+        if self.pending_rename:
+            self.pending_rename[2].cancel()
+            self.pending_rename = None
         self.alert_handlers.clear()
         if self.stream is not None:
             self.stream.close()
@@ -998,6 +1083,9 @@ class Download(TaskManager):
         """
         Returns the file to which the downloaded content is saved.
         """
+        info = self.tdef.torrent_info
+        if info is not None and info.num_files() == 1 and self.tdef.atp.renamed_files:
+            return self.config.get_dest_dir() / info.file_at(0).path
         return self.config.get_dest_dir() / self.tdef.name
 
     def checkpoint(self) -> Awaitable[None]:
@@ -1150,6 +1238,11 @@ class Download(TaskManager):
         Set the priority for a particular file in the download.
         """
         handle.file_priority(file_index, prio)
+
+    @check_handle(None)
+    def clear_piece_deadlines(self, handle: lt.torrent_handle) -> None:
+        """Release all playback deadlines in one libtorrent call."""
+        handle.clear_piece_deadlines()
 
     @check_handle(None)
     def reset_piece_deadline(self, handle: lt.torrent_handle, piece: int) -> None:

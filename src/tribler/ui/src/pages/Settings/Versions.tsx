@@ -11,7 +11,32 @@ import {useTranslation} from "react-i18next";
 import {RefreshCw} from "lucide-react";
 import SaveButton from "./SaveButton";
 
+import {portableVersion} from "@/config/app";
+
 export default function Versions() {
+    const {t} = useTranslation();
+
+    if (!portableVersion) {
+        return <InstalledVersions />;
+    }
+
+    return (
+        <section className="max-w-xl space-y-4 p-6">
+            <h2 className="font-semibold">Tribler Portable {portableVersion}</h2>
+            <p>Stable · Tribler 8.4.3</p>
+            <p>{t("PortableMaintenance", "Quit Tribler and run Maintenance.cmd to manage updates and backups.")}</p>
+            <a
+                className="inline-block underline"
+                href="https://github.com/Nexusov/Tribler-Portable/releases"
+                target="_blank"
+                rel="noreferrer">
+                {t("Releases", "GitHub Releases")}
+            </a>
+        </section>
+    );
+}
+
+function InstalledVersions() {
     const {t} = useTranslation();
     const [settings, setSettings] = useState<Settings>();
 
@@ -236,9 +261,9 @@ export default function Versions() {
                     if (settings) {
                         const response = await triblerService.setSettings(settings);
                         if (response === undefined) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
+                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
                         } else if (isErrorDict(response)) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
+                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
                         }
                     }
                 }}

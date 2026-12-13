@@ -4,6 +4,7 @@ on:
   workflow_dispatch:
   push:
     branches: [portable, portable-next]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
 
 permissions:
   contents: read
@@ -31,11 +32,44 @@ jobs:
       - name: Fetch upstream Windows package
         run: Invoke-WebRequest https://github.com/Tribler/tribler/releases/download/v8.4.3/Tribler_8.4.3_x64.exe -OutFile Tribler_8.4.3_x64.exe
       - name: Build and run packaged regression tests
-        run: python -B build/portable/build.py Tribler_8.4.3_x64.exe output/Tribler-Portable.zip
+        run: |
+          $tag = (Get-Content build/portable/portable-version.txt -Raw).Trim()
+          if ($tag -notmatch '^v\d+\.\d+\.\d+$') { throw 'Expected a semantic version' }
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -ne $tag) { throw 'Tag mismatch' }
+          $zip = "output/Tribler-Portable-$($tag.Substring(1))-win-x64.zip"
+          "PACKAGE=$zip" >> $env:GITHUB_ENV
+          python -B build/portable/build.py Tribler_8.4.3_x64.exe $zip
       - name: Test launch, relocation and resume
-        run: python -B build/portable/smoke.py output/Tribler-Portable.zip
+        run: python -B build/portable/smoke.py $env:PACKAGE
+      - name: Verify interrupted loopback transfer
+        run: |
+          Expand-Archive -LiteralPath $env:PACKAGE -DestinationPath transfer-test
+          python -B build/portable/transfer_check.py "transfer-test/Tribler Portable/lib"
       - uses: actions/upload-artifact@v4
         with:
           name: Tribler-Portable-Windows-x64
-          path: output/Tribler-Portable.zip*
+          path: output/Tribler-Portable-*.zip*
           if-no-files-found: error
+
+  release:
+    if: github.repository == 'Nexusov/Tribler-Portable' && github.ref_type == 'tag'
+    needs: portable
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tribler-Portable-Windows-x64
+          path: output
+      - name: Publish the tested archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd output && sha256sum --check *.zip.sha256)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+            --title "Tribler Portable ${GITHUB_REF_NAME#v} · Windows x64" \
+            --notes-file "build/portable/releases/$GITHUB_REF_NAME.md" output/*.zip output/*.zip.sha256

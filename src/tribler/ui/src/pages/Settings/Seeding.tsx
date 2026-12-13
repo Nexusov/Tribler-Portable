@@ -117,9 +117,9 @@ export default function Seeding() {
                     if (settings) {
                         const response = await triblerService.setSettings(settings);
                         if (response === undefined) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
+                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
                         } else if (isErrorDict(response)) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
+                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
                         }
                     }
                 }}

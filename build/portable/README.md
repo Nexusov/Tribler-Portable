@@ -1,11 +1,11 @@
-# Tribler Portable for Windows x64
+# Tribler Portable 1.0.0
 
-**Experimental build 8.4.3-2** includes libtorrent 2.1.3, Rust tunnels 0.1.76 and optional tunnel requirements.
-The browser shows the upstream version 8.4.3.
+Independent Windows x64 build based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
+Includes libtorrent 2.1.3 and Rust tunnels 0.1.76.
 
 ## Run the portable package
 
-1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v8.4.3-portable.2) to a writable folder.
+1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.0) to a writable folder.
    Keep `portable.ini` beside `Tribler.exe`. The package includes Python.
 2. Run `Tribler.exe` and choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
 3. Close the tab to leave transfers running. To reopen the interface, choose **Open** from the tray
@@ -32,21 +32,42 @@ Direct tasks stay on disk and are skipped at startup. Disable the option, save a
 HTTP and HTTPS torrent imports are blocked while the option is active. Use magnet links or local files.
 Tunnels can reduce throughput and cannot guarantee anonymity for all traffic.
 
-## Move or update
+## File controls and playback
+
+Select a transfer and open **Files** to rename files or change their priority.
+Close the player before changing file selection. For browser playback of unsupported formats,
+put a trusted Windows build of FFmpeg with libx264 and AAC support in `tools/ffmpeg.exe`.
+Conversion requires a completed file and does not support seeking. FFmpeg is optional and is not included.
+
+## Maintenance
+
+Quit the app and run `Maintenance.cmd` from the extracted folder. The menu uses Windows PowerShell.
+If scripts are disabled, use the manual update steps below.
+
+* **Check** queries GitHub. **Update** checks the ZIP against GitHub's SHA-256 digest and
+  prepares a new folder. Keep the original for rollback.
+* **Backup** copies the entire folder except `Temp`. **Restore** creates a separate copy.
+  Allow enough free space for local downloads. Back up external files separately.
+* **Import** copies the installed Tribler 8 profile, including its identity keys and tasks.
+  Close all copies and import before the first portable launch. Existing tasks still reference their original files.
+  Run only one copy of the imported profile at a time.
+* **Clean** clears temporary files after confirmation.
+
+## Move or update manually
 
 Move the entire folder while Tribler is closed. Paths inside it follow the new drive letter.
 External destinations must remain available at their original locations.
 
-For updates, back up the entire closed folder, then extract the [new ZIP](https://github.com/Nexusov/Tribler-Portable/releases) separately.
+For updates from either previous portable build, back up the entire closed folder, then extract the [new ZIP](https://github.com/Nexusov/Tribler-Portable/releases) separately.
 Copy `Data`, `Downloads` and any custom download folders into the new directory, preserving their layout.
 Start only one copy of a profile at a time. To roll back, quit and restore the original backup.
 
 ## Build from source
 
-Skip this section if you downloaded the Windows ZIP. To build the `portable-next` branch, use Windows x64,
+Skip this section if you downloaded the Windows ZIP. To build the `portable` branch, use Windows x64,
 CPython 3.12 x64, Node.js 22, Git and 7-Zip with NSIS support. Download
 [Tribler_8.4.3_x64.exe](https://github.com/Tribler/tribler/releases/tag/v8.4.3) to the root of your
-[portable-next checkout](https://github.com/Nexusov/Tribler-Portable/tree/portable-next). The build verifies the installer checksum and extracts it without running it.
+[portable checkout](https://github.com/Nexusov/Tribler-Portable/tree/portable). The build verifies the installer checksum and extracts it without running it.
 
 Run these commands in PowerShell from the repository root.
 

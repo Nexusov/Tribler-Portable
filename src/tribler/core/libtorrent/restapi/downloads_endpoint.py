@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import logging
 import mimetypes
-from asyncio import get_event_loop, shield
+import sys
 from binascii import hexlify, unhexlify
 from pathlib import Path
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -16,10 +16,12 @@ from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT
 from ipv8.REST.schema import schema
 from marshmallow.fields import Boolean, Float, Integer, List, String
 
+from tribler.core.libtorrent.download_manager.download import DEFAULT_FILE_PRIORITY
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig, PostHandleOp
 from tribler.core.libtorrent.download_manager.download_manager import StrictAnonymityError
 from tribler.core.libtorrent.download_manager.download_state import DOWNLOAD, UPLOAD, DownloadStatus
 from tribler.core.libtorrent.download_manager.stream import StreamReader
+from tribler.core.libtorrent.restapi.transcode import DEMUXERS, Transcoder
 from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.notifier import Notification
 from tribler.core.restapi.rest_endpoint import (
@@ -56,6 +58,7 @@ class JSONFilesInfo(TypedDict):
     name: str
     size: int
     included: bool
+    priority: int
     progress: float
 
 
@@ -75,6 +78,7 @@ class DownloadsEndpoint(RESTEndpoint):
         super().__init__()
         self.download_manager = download_manager
         self.tunnel_community = tunnel_community
+        self.transcoder = Transcoder(Path(sys.executable).resolve().parent)
         self.app.add_routes([
             web.get("", self.get_downloads),
             web.put("", self.add_download),
@@ -85,6 +89,8 @@ class DownloadsEndpoint(RESTEndpoint):
             web.delete("/{infohash}/trackers", self.remove_tracker),
             web.put("/{infohash}/tracker_force_announce", self.tracker_force_announce),
             web.get("/{infohash}/files", self.get_files),
+            web.put("/{infohash}/rename/{fileindex}", self.rename_file),
+            web.get("/{infohash}/transcode/{fileindex}", self.transcode),
             web.get("/{infohash}/stream/{fileindex}", self.stream, allow_head=False)
         ])
 
@@ -144,7 +150,9 @@ class DownloadsEndpoint(RESTEndpoint):
         if tinfo is None:
             return []
         files_completion = dict(download.get_state().get_files_completion())
-        selected_files = download.config.get_selected_files()
+        selected = download.config.get_selected_files()
+        selected_files = set(selected) if selected is not None else None
+        priorities = download.tdef.atp.file_priorities
         index_mapping = download.get_def().get_file_indices()
         for file_index in index_mapping:
             fn = Path(tinfo.file_at(file_index).path)
@@ -158,7 +166,8 @@ class DownloadsEndpoint(RESTEndpoint):
                     name=str(fn.as_posix()),
                     size=size,
                     included=(selected_files is None or file_index in selected_files),
-                    progress= files_completion.get(fn, 0.0),
+                    priority=priorities[file_index] if file_index < len(priorities) else DEFAULT_FILE_PRIORITY,
+                    progress=files_completion.get(fn, 0.0),
                 )
             )
         return files_json
@@ -334,7 +343,7 @@ class DownloadsEndpoint(RESTEndpoint):
                 "auto_managed": download.config.get_auto_managed(),
                 "user_stopped": download.config.get_user_stopped(),
                 "streamable": bool(tdef and tdef.torrent_info
-                                   and any(tdef.torrent_info.file_at(fi).path.endswith(("mp4", "m4v", "mov", "mkv"))
+                                   and any(tdef.torrent_info.file_at(fi).path.lower().endswith(tuple(DEMUXERS))
                                            for fi in range(tdef.torrent_info.num_files())))
             }
 
@@ -543,6 +552,7 @@ class DownloadsEndpoint(RESTEndpoint):
         },
     )
     @json_schema(schema(UpdateDownloadRequest={
+        "file_priority": (List(Integer), "File index and priority from 1 to 7"),
         "state": (String, "State parameter to be passed to modify the state of the download (resume/stop/recheck)"),
         "selected_files": (List(Integer), "File indexes to be included in the download"),
         "anon_hops": (Integer, "The anonymity of a download can be changed at runtime by passing the anon_hops "
@@ -581,7 +591,21 @@ class DownloadsEndpoint(RESTEndpoint):
                 return return_handled_exception(e)
             return RESTResponse({"modified": True, "infohash": hexlify(download.get_def().infohash).decode()})
 
+        if "file_priority" in parameters:
+            pair = parameters["file_priority"]
+            if (len(parameters) != 1 or not isinstance(pair, list) or len(pair) != 2
+                    or not all(type(value) is int for value in pair)):
+                return RESTResponse({"error": {"handled": True, "message": "Expected a file index and priority."}},
+                                    status=HTTP_BAD_REQUEST)
+            try:
+                download.change_file_priority(*pair)
+            except (ValueError, RuntimeError) as error:
+                return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
+
         if "selected_files" in parameters:
+            if download.stream is not None:
+                return RESTResponse({"error": {"handled": True, "message": "Stop playback before changing files."}},
+                                    status=HTTP_BAD_REQUEST)
             selected_files_list = parameters["selected_files"]
             max_index = max(download.tdef.get_file_indices())
             if not all(0 <= index <= max_index for index in selected_files_list):
@@ -855,6 +879,7 @@ class DownloadsEndpoint(RESTEndpoint):
                                                                           "name": String,
                                                                           "size": Integer,
                                                                           "included": Boolean,
+                                                                          "priority": Integer,
                                                                           "progress": Float})]})
             }
         }
@@ -872,6 +897,25 @@ class DownloadsEndpoint(RESTEndpoint):
             "infohash": request.match_info["infohash"],
             "files": self.get_files_info_json(download)
         })
+
+    @docs(tags=["Libtorrent"], summary="Locally rename a torrent file.")
+    @json_schema(schema(RenameFileRequest={"name": (String, "New filename without a directory")}))
+    async def rename_file(self, request: Request) -> RESTResponse:
+        """Rename a file within its folder, preserving the original torrent."""
+        download = self.download_manager.get_download(unhexlify(request.match_info["infohash"]))
+        if not download:
+            return self.return_404()
+
+        parameters = await request.json()
+        try:
+            if not isinstance(parameters, dict) or not isinstance(parameters.get("name"), str):
+                raise ValueError("A filename is required.")
+            await download.rename_file(int(request.match_info["fileindex"]), parameters["name"])
+        except TimeoutError:
+            return RESTResponse({"error": {"handled": True, "message": "Rename still pending."}}, status=504)
+        except (RuntimeError, ValueError) as error:
+            return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
+        return RESTResponse({"success": True})
 
     def _get_extended_status(self, download: Download) -> DownloadStatus:
         """
@@ -933,6 +977,21 @@ class DownloadsEndpoint(RESTEndpoint):
 
         return TorrentStreamResponse(download, file_index)
 
+    async def transcode(self, request: Request) -> web.StreamResponse:
+        """Check availability with HEAD or play a complete video with GET."""
+        try:
+            infohash = unhexlify(request.match_info["infohash"])
+            index = int(request.match_info["fileindex"])
+        except ValueError:
+            return self.return_404()
+        download = self.download_manager.get_download(infohash)
+        if not download:
+            return self.return_404()
+        try:
+            return await self.transcoder.play(request, download, index)
+        except web.HTTPException as error:
+            return RESTResponse({"error": {"handled": True, "message": error.reason}}, status=error.status)
+
 
 class TorrentStreamResponse(StreamResponse):
     """A response object to stream the contents of a download."""
@@ -990,10 +1049,10 @@ class TorrentStreamResponse(StreamResponse):
         stream = self._download.stream
 
         start = start or 0
-        await stream.enable(self._file_index)
         reader = StreamReader(stream, start)
-        await reader.open()
         try:
+            await stream.enable(self._file_index)
+            await reader.open()
             writer = await super().prepare(request)
             assert writer is not None
 
@@ -1011,4 +1070,4 @@ class TorrentStreamResponse(StreamResponse):
             await writer.write_eof()
             return writer
         finally:
-            await shield(get_event_loop().run_in_executor(None, reader.close))
+            reader.close()

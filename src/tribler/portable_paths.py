@@ -1,11 +1,33 @@
 """Path handling for a movable Windows installation."""
 from __future__ import annotations
 
+import os
+from contextlib import contextmanager
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
+    from typing import TextIO
+
     from tribler.tribler_config import TriblerConfigManager
+
+
+@contextmanager
+def atomic_text(path: Path, *, sync: bool = False) -> Iterator[TextIO]:
+    """Keep the last good copy if writing fails or the drive fills up."""
+    stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False)
+    temporary = Path(stream.name)
+    try:
+        with stream:
+            yield stream
+            if sync:
+                stream.flush()
+                os.fsync(stream.fileno())
+        temporary.replace(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def portable_root(settings: TriblerConfigManager) -> Path | None:

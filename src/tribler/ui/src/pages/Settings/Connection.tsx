@@ -10,6 +10,23 @@ import {useTranslation} from "react-i18next";
 import toast from "react-hot-toast";
 import SaveButton from "./SaveButton";
 
+function validAddress(address: string, ipv6: boolean) {
+    if (!address) {
+        return true;
+    }
+
+    if (!ipv6) {
+        const octets = address.split(".");
+        return octets.length === 4 && octets.every((value) => /^(0|[1-9]\d{0,2})$/.test(value) && Number(value) <= 255);
+    }
+
+    try {
+        return /^[\da-f:.]+$/i.test(address) && new URL("http://[" + address + "]/").hostname.startsWith("[");
+    } catch {
+        return false;
+    }
+}
+
 function injectOrUpdateIPv8If(
     entry: string,
     value: string,
@@ -246,24 +263,57 @@ export default function Connection() {
 
                 <div className="pt-5 py-2 font-semibold col-span-2">{t("BittorrentFeatures")}</div>
 
-                <Label htmlFor="libtorrent_ip" className="whitespace-nowrap pr-5">
-                    {t("LocalListeningInterface")}
-                </Label>
-                <Input
-                    id="libtorrent_ip"
-                    value={settings?.libtorrent ? settings.libtorrent.listen_interface : ""}
-                    onChange={(event) => {
-                        if (settings) {
-                            setSettings({
-                                ...settings,
-                                libtorrent: {
-                                    ...settings.libtorrent,
-                                    listen_interface: event.target.value,
-                                },
-                            });
-                        }
-                    }}
-                />
+                <p className="col-span-2 text-sm text-muted-foreground">
+                    {t(
+                        "DirectBindings",
+                        "Direct transfers only. Leave IPv6 blank to disable it. Port 0 selects a free port. Restart after saving."
+                    )}
+                </p>
+                {(["IPv4", "IPv6"] as const).map((family) => {
+                    const address = family === "IPv4" ? "listen_interface" : "listen_interface_v6";
+                    const port = family === "IPv4" ? "port" : "port_v6";
+                    return (
+                        <div key={family} className="col-span-2 grid grid-cols-[1fr_6rem] gap-3">
+                            <div>
+                                <Label htmlFor={address}>
+                                    {t("LocalListeningInterface")} {family}
+                                </Label>
+                                <Input
+                                    id={address}
+                                    value={settings?.libtorrent[address] ?? ""}
+                                    onChange={({target}) => {
+                                        if (settings) {
+                                            setSettings({
+                                                ...settings,
+                                                libtorrent: {...settings.libtorrent, [address]: target.value.trim()},
+                                            });
+                                        }
+                                    }}
+                                />
+                            </div>
+                            <div>
+                                <Label htmlFor={port}>
+                                    {t("Port")} {family}
+                                </Label>
+                                <Input
+                                    id={port}
+                                    type="number"
+                                    min={0}
+                                    max={65535}
+                                    value={settings?.libtorrent[port] ?? 0}
+                                    onChange={({target}) => {
+                                        if (settings) {
+                                            setSettings({
+                                                ...settings,
+                                                libtorrent: {...settings.libtorrent, [port]: Number(target.value)},
+                                            });
+                                        }
+                                    }}
+                                />
+                            </div>
+                        </div>
+                    );
+                })}
 
                 <Label htmlFor="utp" className="whitespace-nowrap pr-5">
                     {t("EnableUTP")}
@@ -364,13 +414,31 @@ export default function Connection() {
 
             <SaveButton
                 onClick={async () => {
-                    if (settings) {
-                        const response = await triblerService.setSettings(settings);
-                        if (response === undefined) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
-                        }
+                    if (!settings) {
+                        throw new Error(t("ToastErrorGetSettings"));
+                    }
+
+                    const {libtorrent, ipv8} = settings;
+                    const {port, port_v6 = 0, listen_interface, listen_interface_v6 = ""} = libtorrent;
+                    const invalidPort = [port, port_v6].some(
+                        (value) => !Number.isInteger(value) || value < 0 || value > 65535
+                    );
+                    if (
+                        invalidPort ||
+                        (!listen_interface && !listen_interface_v6) ||
+                        !validAddress(listen_interface, false) ||
+                        !validAddress(listen_interface_v6, true)
+                    ) {
+                        throw new Error(t("InvalidBinding", "Check addresses and ports."));
+                    }
+
+                    const response = await triblerService.setSettings({libtorrent, ipv8});
+                    if (response === undefined) {
+                        throw new Error(t("ToastErrorGenNetworkErr"));
+                    }
+
+                    if (isErrorDict(response)) {
+                        throw new Error(response.error.message);
                     }
                 }}
             />

@@ -6,7 +6,7 @@ import {triblerService} from "@/services/tribler.service";
 import {DesktopIcon, DoubleArrowDownIcon, DoubleArrowUpIcon, GlobeIcon} from "@radix-ui/react-icons";
 import {HatGlasses} from "lucide-react";
 import {AxiosResponse} from "axios";
-import {useEffect, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {EasyTooltip} from "../ui/tooltip";
 import {TriblerStatistics} from "@/models/statistics.model";
@@ -27,33 +27,44 @@ export function Footer() {
     const [interactions, setInteractions] = useState(0);
     const [anonymityStatus, setAnonymityStatus] = useState<[string, string]>(AnonStatus.Disabled);
 
-    useInterval(async () => {
-        let prevUp = statistics?.libtorrent?.total_sent_bytes || 0;
-        let prevDown = statistics?.libtorrent?.total_recv_bytes || 0;
+    const lastSample = useRef(0);
 
-        let response = await triblerService.getTriblerStatistics();
-        if (response && !isErrorDict(response)) {
-            setStatistics(response);
-            setSpeeds({
-                up: ((response?.libtorrent?.total_sent_bytes || 0) - prevUp) / 5,
-                down: ((response?.libtorrent?.total_recv_bytes || 0) - prevDown) / 5,
-            });
-        }
+    useInterval(
+        async () => {
+            let prevUp = statistics?.libtorrent?.total_sent_bytes || 0;
+            let prevDown = statistics?.libtorrent?.total_recv_bytes || 0;
 
-        let anonResponse = await ipv8Service.getTunnelPeers();
-        if (anonResponse && !isErrorDict(anonResponse)) {
-            if (anonResponse.length == 0) {
-                setAnonymityStatus(AnonStatus.NoPeers);
-            } else if (anonResponse.find((p) => p.flags.includes(2) || p.flags.includes(16384)) !== undefined) {
-                // See also utils.formatFlags() for human description of these flags
-                setAnonymityStatus(AnonStatus.HasExits);
-            } else {
-                setAnonymityStatus(AnonStatus.OnlyRelays);
+            const [response, anonResponse] = await Promise.all([
+                triblerService.getTriblerStatistics(),
+                ipv8Service.getTunnelPeers(),
+            ]);
+            if (response && !isErrorDict(response)) {
+                const now = performance.now();
+                const elapsed = lastSample.current ? (now - lastSample.current) / 1000 : 0;
+                lastSample.current = now;
+                setStatistics(response);
+                setSpeeds({
+                    up: elapsed ? Math.max(0, (response.libtorrent?.total_sent_bytes ?? 0) - prevUp) / elapsed : 0,
+                    down: elapsed ? Math.max(0, (response.libtorrent?.total_recv_bytes ?? 0) - prevDown) / elapsed : 0,
+                });
             }
-        } else {
-            setAnonymityStatus(AnonStatus.Disabled);
-        }
-    }, 5000);
+
+            if (anonResponse && !isErrorDict(anonResponse)) {
+                if (anonResponse.length == 0) {
+                    setAnonymityStatus(AnonStatus.NoPeers);
+                } else if (anonResponse.find((p) => p.flags.includes(2) || p.flags.includes(16384)) !== undefined) {
+                    // See also utils.formatFlags() for human description of these flags
+                    setAnonymityStatus(AnonStatus.HasExits);
+                } else {
+                    setAnonymityStatus(AnonStatus.OnlyRelays);
+                }
+            } else {
+                setAnonymityStatus(AnonStatus.Disabled);
+            }
+        },
+        5000,
+        true
+    );
 
     useEffect(() => {
         const interceptor = (response: AxiosResponse) => {
@@ -65,8 +76,12 @@ export function Footer() {
             }
             return response;
         };
-        triblerService.addResponseInterceptor(interceptor);
-        ipv8Service.addResponseInterceptor(interceptor);
+        const removeTribler = triblerService.addResponseInterceptor(interceptor);
+        const removeIPv8 = ipv8Service.addResponseInterceptor(interceptor);
+        return () => {
+            removeTribler();
+            removeIPv8();
+        };
     }, []);
 
     return (

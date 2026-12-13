@@ -248,6 +248,15 @@ export default function General() {
                     checked={!!settings?.libtorrent?.download_defaults?.anonymity_enabled}
                     disabled={settings?.libtorrent.download_defaults.strict_anonymity}
                     onCheckedChange={(value) => {
+                        if (
+                            !value &&
+                            !window.confirm(
+                                t("ConfirmDirect", "Direct transfers expose your IP address to peers. Continue?")
+                            )
+                        ) {
+                            return;
+                        }
+
                         if (settings) {
                             setSettings({
                                 ...settings,
@@ -551,9 +560,9 @@ export default function General() {
                             },
                         });
                         if (response === undefined) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
+                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
                         } else if (isErrorDict(response)) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
+                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
                         }
                     }
                 }}

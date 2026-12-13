@@ -171,23 +171,29 @@ export const filesToTree = (
         return files;
     }
 
-    let result: any[] = [];
-    let level = {result};
+    const result: FileTreeItem[] = [];
+    const children = new Map<FileTreeItem[], Map<string, FileTreeItem[]>>();
+    for (const file of files) {
+        let rows = result;
+        for (const name of file.name.split(separator)) {
+            const siblings = children.get(rows) ?? new Map<string, FileTreeItem[]>();
+            children.set(rows, siblings);
+            let subRows = siblings.get(name);
 
-    files.forEach((file) => {
-        file.name.split(separator).reduce((r: any, name, i, a) => {
-            if (!r[name]) {
-                r[name] = {result: []};
-                r.result.push({
-                    included: preSelected.size == 0 || preSelected.has(file.index),
+            if (!subRows) {
+                subRows = [];
+                siblings.set(name, subRows);
+                rows.push({
+                    included: preSelected.size === 0 || preSelected.has(file.index),
                     ...file,
                     name,
-                    subRows: r[name].result,
+                    subRows,
                 });
             }
-            return r[name];
-        }, level);
-    });
+
+            rows = subRows;
+        }
+    }
 
     files = [
         {
@@ -269,7 +275,7 @@ var streamableExtensions = ["mp4", "m4v", "mov", "mkv"];
 export function getStreamableFiles(files: File[]) {
     const results: File[] = [];
     for (const file of files) {
-        const extension = file.name.split(".").pop();
+        const extension = file.name.split(".").pop()?.toLowerCase();
         if (extension && streamableExtensions.includes(extension)) {
             results.push(file);
         }
