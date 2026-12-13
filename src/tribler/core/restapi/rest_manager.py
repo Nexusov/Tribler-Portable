@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     import asyncio
     from asyncio.base_events import Server
     from collections.abc import Awaitable, Callable
+    from socket import socket
 
     from aiohttp.web_request import Request
 
@@ -179,7 +180,7 @@ class RESTManager:
         self.root_endpoint = RootEndpoint(middlewares=(ui_middleware, ApiKeyMiddleware(config.get("api/key")),
                                                        error_middleware, required_components_middleware))
         self.runner: web.AppRunner | None = None
-        self.site: web.TCPSite | None = None
+        self.site: web.TCPSite | web.SockSite | None = None
         self.site_https: web.TCPSite | None = None
         self.config = config
         self.state_dir = config.get("state_dir")
@@ -215,7 +216,7 @@ class RESTManager:
             return cast("Server", self.site._server).sockets[0].getsockname()[1]  # noqa: SLF001
         return None
 
-    async def start(self) -> None:
+    async def start(self, *, http_socket: socket | None = None) -> None:
         """
         Starts the HTTP API with the listen port as specified in the session configuration.
         """
@@ -249,7 +250,7 @@ class RESTManager:
 
         if self.config.get("api/http_enabled"):
             self._logger.info("Http enabled")
-            await self.start_http_site(self.runner)
+            await self.start_http_site(self.runner, http_socket=http_socket)
 
         if self.config.get("api/https_enabled"):
             self._logger.info("Https enabled")
@@ -259,13 +260,16 @@ class RESTManager:
         self._logger.info("Swagger docs: http://%s:%d/docs", self.http_host, api_port)
         self._logger.info("Swagger JSON: http://%s:%d/docs/swagger.json", self.http_host, api_port)
 
-    async def start_http_site(self, runner: web.AppRunner) -> None:
+    async def start_http_site(self, runner: web.AppRunner, *, http_socket: socket | None = None) -> None:
         """
         Start serving HTTP requests.
         """
         api_port = self.config.get("api/http_port") or 0
 
-        self.site = web.TCPSite(runner, self.http_host, api_port, shutdown_timeout=self.shutdown_timeout)
+        if http_socket is not None:
+            self.site = web.SockSite(runner, http_socket)
+        else:
+            self.site = web.TCPSite(runner, self.http_host, api_port, shutdown_timeout=self.shutdown_timeout)
         self._logger.info("Starting HTTP REST API server on port %d...", api_port)
 
         try:

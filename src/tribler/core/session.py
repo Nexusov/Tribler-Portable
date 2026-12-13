@@ -44,6 +44,7 @@ from tribler.core.restapi.statistics_endpoint import StatisticsEndpoint
 from tribler.core.restapi.webui_endpoint import WebUIEndpoint
 
 if TYPE_CHECKING:
+    from socket import socket
     from types import TracebackType
 
     from tribler.core.database.store import MetadataStore
@@ -201,7 +202,7 @@ class Session:
         sys.excepthook = self._except_hook
         asyncio.get_running_loop().set_exception_handler(self._asyncio_except_hook)
 
-    async def start(self) -> None:
+    async def start(self, *, http_socket: socket | None = None) -> None:
         """
         Initialize and launch all components and REST endpoints.
         """
@@ -209,7 +210,7 @@ class Session:
         self.register_launchers()
 
         # REST (1/2)
-        await self.rest_manager.start()
+        await self.rest_manager.start(http_socket=http_socket)
         self.attach_exception_handler()
 
         # IPv8

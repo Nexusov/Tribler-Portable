@@ -3,11 +3,6 @@ name: Windows tunnel engine
 on:
   workflow_dispatch:
   workflow_call:
-  push:
-    branches: [portable-next]
-    paths:
-      - 'build/portable/tunnels/**'
-      - '.github/workflows/tunnels.yml'
 
 permissions:
   contents: read
@@ -26,7 +21,7 @@ jobs:
       - uses: actions/cache@v4
         id: wheel
         with:
-          path: wheels
+          path: output/wheels
           key: windows-x64-cp312-${{ hashFiles('build/portable/tunnels/**', '.github/workflows/tunnels.yml') }}
       - name: Compile the patched tunnel engine
         if: steps.wheel.outputs.cache-hit != 'true'
@@ -34,5 +29,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: tunnel-wheel
-          path: wheels/*
+          path: output/wheels/*.whl
           if-no-files-found: error

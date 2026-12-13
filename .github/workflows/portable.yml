@@ -10,7 +10,11 @@ permissions:
   contents: read
 
 jobs:
+  tunnels:
+    uses: ./.github/workflows/tunnels.yml
+
   portable:
+    needs: tunnels
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -24,6 +28,10 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
+      - uses: actions/download-artifact@v4
+        with:
+          name: tunnel-wheel
+          path: output/wheels
       - name: Build Web UI
         working-directory: src/tribler/ui
         run: |
@@ -45,6 +53,8 @@ jobs:
         run: |
           Expand-Archive -LiteralPath $env:PACKAGE -DestinationPath transfer-test
           python -B build/portable/transfer_check.py "transfer-test/Tribler Portable/lib"
+      - name: Test HTTP tracker discovery through two local hops
+        run: python -B build/portable/check_tunnels.py "transfer-test/Tribler Portable/lib"
       - uses: actions/upload-artifact@v4
         with:
           name: Tribler-Portable-Windows-x64

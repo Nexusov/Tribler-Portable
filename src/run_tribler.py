@@ -8,7 +8,10 @@ from typing import TYPE_CHECKING, overload
 if TYPE_CHECKING:
     from typing import Literal, NoReturn
 
+    from PIL import Image
     from pystray import Icon
+
+    from tribler.core.session import Session
 
 
 # ruff: noqa: PLC0415
@@ -67,17 +70,14 @@ try:
     import json
     import logging.config
     import os
+    import socket
     import threading
     import typing
     import webbrowser
     from contextlib import suppress
     from pathlib import Path
 
-    from aiohttp import ClientSession
-    from PIL import Image, ImageChops, ImageColor, ImageEnhance, ImageOps
-
     import tribler
-    from tribler.core.session import Session
     from tribler.tribler_config import VERSION_SUBDIR, TriblerConfigManager
 
 except Exception as e:
@@ -125,6 +125,8 @@ async def start_download(config: TriblerConfigManager, server_url: str, torrent_
     """
     Start a download by calling the REST API.
     """
+    from aiohttp import ClientSession
+
     always_ask = config.get("libtorrent/ask_download_settings")
     no_gui = True
     # Edge case for when the GUI is still starting, but we want to user to OK every download
@@ -245,6 +247,8 @@ def recolor_tray_icon(pil_icon: Image, rgb_code: str) -> Image:
     """
     Use the given RGB code to recolor the image.
     """
+    from PIL import Image, ImageChops, ImageColor, ImageEnhance, ImageOps
+
     try:
         gray = ImageEnhance.Brightness(ImageOps.grayscale(pil_icon.convert("RGB"))).enhance(1.0625)
         colored = Image.new("RGB", (pil_icon.width, pil_icon.height), ImageColor.getrgb(rgb_code))
@@ -267,11 +271,17 @@ def recolor_tray_icon(pil_icon: Image, rgb_code: str) -> Image:
         return pil_icon
 
 
-def spawn_tray_icon(session: Session, config: TriblerConfigManager, *, prompt: bool = False) -> Icon:
+def ui_url(config: TriblerConfigManager, port: int | None) -> str:
+    """Return the browser URL with the API key confined to the fragment."""
+    return f"http://{config.get('api/http_host')}:{port}/ui/#/downloads/all?key={config.get('api/key')}"
+
+
+def spawn_tray_icon(session: Session, config: TriblerConfigManager, *, open_ui: bool) -> Icon:
     """
     Create the tray icon.
     """
     import pystray
+    from PIL import Image
 
     # Remove w3m, if available, until it is fixed by CPython (https://github.com/Tribler/tribler/issues/8602)
     webbrowser.get()  # First, populate the initial ``_browsers`` and ``_tryorder``
@@ -284,12 +294,11 @@ def spawn_tray_icon(session: Session, config: TriblerConfigManager, *, prompt: b
     custom_image_col = config.get("tray_icon_color")
     if custom_image_col:  # Not None or empty
         image = recolor_tray_icon(image, custom_image_col)
-    api_port = session.rest_manager.get_api_port()
-    url = f"http://{config.get('api/http_host')}:{api_port}/ui/#/downloads/all?key={config.get('api/key')}"
+    url = ui_url(config, session.rest_manager.get_api_port())
     menu = (pystray.MenuItem("Open", lambda: open_webbrowser_tab(url)),
             pystray.MenuItem("Quit", session.shutdown_event.set))
     icon = pystray.Icon("Tribler", icon=image, title="Tribler", menu=menu)
-    if prompt or not config.get("start_minimized"):
+    if open_ui:
         open_webbrowser_tab(url)
     if sys.platform == "darwin":
         icon.run_detached(None)
@@ -305,17 +314,28 @@ async def main(portable_root: Path | None = None) -> bool:
 
     :returns: Whether we wish to restart the process.
     """
+    listener = None
     try:
         parsed_args = parse_args()
         config = init_config(parsed_args, portable_root)
+        torrent_uri = load_torrent_uri(parsed_args)
+        headless = parsed_args["server"] or config.get("headless")
+        prompt = bool(torrent_uri and config.get("libtorrent/ask_download_settings"))
+        open_ui = not headless and (prompt or not config.get("start_minimized"))
+
+        if portable_root and open_ui:
+            # The portable launcher holds the instance lock. Queue the first browser
+            # connection on the actual API socket while the engine imports.
+            listener = socket.create_server((config.get("api/http_host"), 0))
+            open_webbrowser_tab(ui_url(config, listener.getsockname()[1]))
+
+        from tribler.core.session import Session
 
         logger.info("Creating session. API port: %d.", config.get("api/http_port"))
         session = Session(config)
 
-        torrent_uri = load_torrent_uri(parsed_args)
-        server_url, initial_message = await session.find_api_server()
+        server_url, initial_message = (None, None) if portable_root else await session.find_api_server()
 
-        headless = parsed_args.get("server") | config.get("headless")
         if server_url:
             logger.info("Core already running at %s", server_url)
             # Don't open a new tab if we're (a) only adding a torrent with a session open, or (b) running headless.
@@ -329,8 +349,12 @@ async def main(portable_root: Path | None = None) -> bool:
             logger.info("Shutting down")
             return False
 
-        await session.start()
-    except Exception as exc:
+        await session.start(http_socket=listener)
+    except BaseException as exc:
+        if listener is not None:
+            listener.close()
+        if not isinstance(exc, Exception):
+            raise
         show_error(exc, True)
 
     if portable_root:
@@ -340,8 +364,7 @@ async def main(portable_root: Path | None = None) -> bool:
         pending.replace(pending.with_name("ready"))
     else:
         server_url, _ = await session.find_api_server()
-    prompt = bool(torrent_uri and config.get("libtorrent/ask_download_settings"))
-    icon = None if headless else spawn_tray_icon(session, config, prompt=prompt)
+    icon = None if headless else spawn_tray_icon(session, config, open_ui=open_ui and not portable_root)
 
     if server_url and torrent_uri:
         # Don't block a "shutdown" event while waiting for a GUI that may never come.

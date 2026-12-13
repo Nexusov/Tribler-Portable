@@ -1,10 +1,12 @@
 from __future__ import annotations
 
-from asyncio import sleep
+from asyncio import Event, sleep, timeout, wait_for
 from copy import deepcopy
+from ipaddress import IPv4Address
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
+import libtorrent as lt
 from aiohttp import ClientSession, web
 from ipv8.community import Community, CommunitySettings
 from ipv8.keyvault.crypto import default_eccrypto
@@ -283,6 +285,42 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
             self.assertFalse(settings[key], key)
         target = download.config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso"
         self.assertEqual(target.read_bytes(), bytes([1] * 524288))
+
+    async def test_two_hop_tracker_download(self) -> None:
+        """Discover the only seeder through an HTTP announce over a two-hop Rust circuit."""
+        await self.introduce_nodes()
+        await self.overlay(DOWNLOADER).set_tunnel_peers()
+        infohash = await self.start_seeding()
+        manager = self.download_manager_downloader
+        config = await self.add_mock_download_config(manager, 2)
+        seeder = await self.download_manager_seeder.get_session(0)
+        async with timeout(3):
+            while not (port := seeder.listen_port()):
+                await sleep(0.1)
+        peer = IPv4Address("127.0.0.1").packed + port.to_bytes(2, "big")
+        announced = Event()
+
+        async def announce(request: web.Request) -> web.Response:
+            if "info_hash" in request.query:
+                announced.set()
+            response = web.Response(body=lt.bencode({b"interval": 60, b"peers": peer}))
+            response.enable_compression()
+            return response
+
+        tracker = web.Application()
+        tracker.router.add_get("/announce", announce)
+        runner = web.AppRunner(tracker)
+        await runner.setup()
+        self.addAsyncCleanup(runner.cleanup)
+        await web.TCPSite(runner, "127.0.0.1", 0).start()
+        torrent = FakeTDef(info_hash=infohash)
+        torrent.atp.trackers = [f"http://localhost:{runner.addresses[0][1]}/announce"]
+        download = await manager.start_download(tdef=torrent, config=config)
+        await wait_for(announced.wait(), timeout=12)
+        await wait_for(download.wait_for_status(DownloadStatus.SEEDING), timeout=12)
+        self.assertFalse(manager.has_session(0))
+        self.assertEqual(download.config.get_hops(), 2)
+        self.assertEqual((config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso").read_bytes(), bytes([1] * 524288))
 
     async def test_http_request(self) -> None:
         """

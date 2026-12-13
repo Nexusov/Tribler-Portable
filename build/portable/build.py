@@ -10,19 +10,25 @@ import sys
 import tempfile
 from pathlib import Path
 from urllib.request import urlopen
-from zipfile import ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SRC = REPO / "src"
 INSTALLER_SHA256 = "af007ac7e77d823ea7beba1e4762fcf112a50e710b668f2ba923feceeac038dd"
+TUNNEL_WHEEL = "ipv8_rust_tunnels-0.1.76+portable.1-cp312-cp312-win_amd64.whl"
 WHEELS = {
-    "b4/39/ffa11ccab35415f055ece60ae5b685b07b253221479e2c466bbe355dee58/ipv8_rust_tunnels-0.1.76-cp312-cp312-win_amd64.whl":
-        "12b0bf7ab530cec70e67e66c8f870511bfa2c1fd03673de075dc35b36ffaacd4",
     "65/fc/67376d03365c9b9ff62872dd4c73714ad78d28091675f45a6c31cf9a3fe0/libtorrent-2.1.3-cp312-cp312-win_amd64.whl":
         "9cb8cbf4dc96b9570908d3db606bd2d50cd951b9568e7b7c0fb95e13734929e9",
 }
 VERSION = (HERE / "portable-version.txt").read_text(encoding="ascii").strip()
+# Pure Python imports on the startup path. Packages with native extensions or
+# runtime data files must stay on disk beside the launcher.
+ZIP_PACKAGES = (
+    "aiohappyeyeballs", "aiosignal", "apispec", "asyncio", "attr", "collections", "concurrent", "email",
+    "html", "http", "idna", "importlib", "ipv8", "jinja2", "json", "logging", "marshmallow", "re",
+    "requests", "urllib", "urllib3", "webargs",
+)
 
 
 def package_sources(root: Path) -> None:
@@ -46,7 +52,12 @@ def compile_module(source: Path, target: Path) -> None:
 
 
 def install_network_stack(lib: Path, cache: Path) -> None:
-    cache.mkdir(parents=True, exist_ok=True)
+    tunnel_wheel = cache / TUNNEL_WHEEL
+    if not tunnel_wheel.is_file():
+        raise FileNotFoundError("Run build/portable/tunnels/build.ps1 to build the Windows tunnel engine first")
+    with ZipFile(tunnel_wheel) as package:
+        package.extractall(lib)
+
     for location, digest in WHEELS.items():
         wheel = cache / Path(location).name
         if not wheel.exists():
@@ -101,6 +112,11 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
             ):
                 output.writestr(item, original.read(item))
         output.write(main, main_name)
+        # Store bytecode uncompressed here. The outer release ZIP compresses it once.
+        for package in ZIP_PACKAGES:
+            for path in sorted((lib / package).rglob("*.pyc")):
+                output.write(path, path.relative_to(lib), compress_type=ZIP_STORED)
+                path.unlink()
     rebuilt.replace(archive)
 
     for folder in (lib, root / "tribler_source"):
