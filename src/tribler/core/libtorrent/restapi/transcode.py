@@ -44,8 +44,8 @@ class Transcoder:
     """Serve one fragmented MP4 at a time without writing a converted file."""
 
     def __init__(self, root: Path) -> None:
-        self.root = root
-        self.ffmpeg = root / "tools/ffmpeg.exe"
+        self.root = root.resolve()
+        self.ffmpeg = self.root / "tools/ffmpeg.exe"
         self.busy = asyncio.Lock()
 
     async def play(self, request: web.Request, download: Download, index: int) -> web.StreamResponse:

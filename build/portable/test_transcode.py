@@ -13,7 +13,7 @@ class VideoTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
-        self.root = Path(temp.name)
+        self.root = Path(temp.name).resolve()
         (self.root / "portable.ini").touch()
         self.file = self.root / "Downloads/clip.mkv"
         self.file.parent.mkdir()
