@@ -1,0 +1,107 @@
+diff --git a/src/community/engine.rs b/src/community/engine.rs
+index 1ee7f91..af60bfe 100644
+--- a/src/community/engine.rs
++++ b/src/community/engine.rs
+@@ -95,6 +95,7 @@ impl PyTunnelEngine {
+             rt: RoutingTable::new(tx_outbound, my_sk.core.clone(), settings.clone(), tm_engine),
+             request_cache: RequestCache::new(),
+             peer_cache: PeerCache::new(),
++            planning: Default::default(),
+             self_handle: OnceLock::new(),
+             socks_servers: slf.socks_servers.clone(),
+             local_addr: listener.local_addr(),
+@@ -586,7 +587,16 @@ impl PyTunnelEngine {
+         }
+
+         info!("Replacing peercache ({})", new_entries.len());
++        let exits = HashSet::from([PeerFlag::ExitBt]);
++        let old_exits = cache.peers(&exits);
++        let relay = HashSet::from([PeerFlag::Relay]);
++        let needs_relay = cache.peers(&relay).is_empty();
+         cache.replace_snapshot(new_entries);
++        let available = cache.peers(&exits);
++        let new_exit = available.iter().any(|peer| !old_exits.contains(peer));
++        if new_exit || (!available.is_empty() && needs_relay && !cache.peers(&relay).is_empty()) {
++            community.rt.runtime.notifier.notify(TunnelEvent::CircuitsNeeded, None);
++        }
+         Ok(())
+     }
+
+diff --git a/src/community/socks5.rs b/src/community/socks5.rs
+index a41c035..b048906 100644
+--- a/src/community/socks5.rs
++++ b/src/community/socks5.rs
+@@ -132,6 +132,7 @@ impl Socks5Server {
+
+                 let mut associate = UDPAssociate::new(self.rt.clone(), self.hops, socket);
+                 self.associates.lock().unwrap().insert(local_addr, associate.clone());
++                self.rt.runtime.notifier.notify(crate::community::runtime::TunnelEvent::CircuitsNeeded, None);
+
+                 match associate.handle_associate().await {
+                     Ok(()) => {}
+diff --git a/src/community/tasks.rs b/src/community/tasks.rs
+index 5750431..9277833 100644
+--- a/src/community/tasks.rs
++++ b/src/community/tasks.rs
+@@ -47,6 +47,8 @@ impl TunnelCommunity {
+     }
+
+     pub async fn do_circuits(&self) {
++        // Peer updates, SOCKS associations and the periodic timer can arrive together.
++        let _planning = self.planning.lock().await;
+         // Retire failed routes before counting available slots.
+         self.do_remove().await;
+         let circuits_needed = self.calculate_circuits_needed();
+@@ -56,10 +58,12 @@ impl TunnelCommunity {
+             let circuits_guard = self.rt.circuits.load();
+
+             for (circuit_length, target_count) in circuits_needed {
+-                let current_count = circuits_guard
++                let active: Vec<_> = circuits_guard
+                     .values()
+-                    .filter(|c| c.goal_hops == circuit_length && c.state() != CircuitState::Closing)
+-                    .count() as u8;
++                    .filter(|c| c.circuit_type == CircuitType::Data
++                        && c.goal_hops == circuit_length && c.state() != CircuitState::Closing)
++                    .collect();
++                let current_count = active.len() as u8;
+
+                 let num_to_build = target_count.saturating_sub(current_count);
+                 if num_to_build == 0 {
+@@ -68,7 +72,15 @@ impl TunnelCommunity {
+
+                 info!("Want {} more data circuits of length {}", num_to_build, circuit_length);
+
++                // Prefer a different verified exit for each spare route when possible.
++                let mut unused = self.peer_cache.peers(&HashSet::from([PeerFlag::ExitBt]));
++                if unused.is_empty() {
++                    continue;
++                }
++                unused.retain(|p| !active.iter().any(|c| c.required_exit.as_ref() == Some(p)));
++                unused.shuffle(&mut rand::rng());
+                 for _ in 0..num_to_build {
++                    let exit = unused.pop();
+                     let tunnels_clone_task =
+                         self.self_handle.get().expect("Self handle uninitialized").clone();
+                     create_tasks.spawn(async move {
+@@ -77,7 +89,7 @@ impl TunnelCommunity {
+                                 circuit_length,
+                                 CircuitType::Data,
+                                 Some(HashSet::from([PeerFlag::ExitBt])),
+-                                None,
++                                exit,
+                                 None,
+                             )
+                             .await
+diff --git a/src/community/tunnels.rs b/src/community/tunnels.rs
+index 50805c2..81a9fa6 100644
+--- a/src/community/tunnels.rs
++++ b/src/community/tunnels.rs
+@@ -27,6 +27,7 @@ pub struct TunnelCommunity {
+     pub rt: RoutingTable,
+     pub request_cache: RequestCache,
+     pub peer_cache: PeerCache,
++    pub planning: Arc<tokio::sync::Mutex<()>>,
+     pub self_handle: OnceLock<Arc<TunnelCommunity>>,
+     pub socks_servers: Arc<ArcSwap<HashMap<SocketAddr, Socks5Server>>>,
+     pub local_addr: SocketAddr,

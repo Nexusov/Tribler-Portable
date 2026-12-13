@@ -1,4 +1,4 @@
-"""Exercise the actual Windows executable in a fresh, disposable portable profile."""
+"""Exercise the packaged executable in a fresh, disposable portable profile."""
 from __future__ import annotations
 
 import hashlib
@@ -7,6 +7,7 @@ import os
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from contextlib import contextmanager
@@ -67,7 +68,8 @@ class Client:
 
 @contextmanager
 def running(root: Path):
-    command = [str(root / "Tribler.exe"), "--server"]
+    executable = "Tribler.exe" if sys.platform == "win32" else "tribler"
+    command = [str(root / executable), "--server"]
     environment = dict(os.environ, TSTATEDIR=str(root.parent / "wrong"), CORE_API_PORT="invalid")
     started = time.monotonic()
     process = subprocess.Popen(command, cwd=root.parent, env=environment)
@@ -98,9 +100,18 @@ def smoke(archive: Path) -> None:
         # Windows runners may expose TEMP via a DOS short name such as RUNNER~1.
         base = Path(work).resolve()
         root = base / "Tribler Portable"
-        with ZipFile(archive) as package:
-            assert not any(name.lower().endswith(".bat") for name in package.namelist())
-            package.extractall(work)
+        if sys.platform == "linux":
+            with tarfile.open(archive) as package:
+                assert all(item.isfile() or item.isdir() for item in package)
+                package.extractall(work, filter="data")
+            for name in ("tribler", "Maintenance.sh"):
+                assert os.access(root / name, os.X_OK)
+            subprocess.run([root / "Maintenance.sh", "--help"], check=True, timeout=TIMEOUT)
+        else:
+            with ZipFile(archive) as package:
+                assert not any(name.lower().endswith(".bat") for name in package.namelist())
+                package.extractall(work)
+            assert all((root / name).is_file() for name in ("Maintenance.cmd", "Maintenance.ps1"))
         for directory in ("Data", "Downloads", "Temp"):
             assert not (root / directory).exists()
         with running(root) as first:
@@ -110,13 +121,14 @@ def smoke(archive: Path) -> None:
             assert asset and b"StrictBlocked" in first.request("/ui/" + asset[1])
             version = (root / "portable-version.txt").read_text(encoding="ascii").strip()
             assert version.startswith("v") and f'content="{version}"' in page
-            assert all((root / name).is_file() for name in ("Maintenance.cmd", "Maintenance.ps1"))
             assert json.loads(first.request("/ui/locales/en_US.json"))["StrictAnonymity"]
             statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]
-            assert statistics["endpoint_version"] == "0.1.76+portable.2"
+            assert statistics["endpoint_version"] == "0.1.76+portable.3"
             assert statistics["socks5_sessions"]
             first.add_fixture()
             first.verify_download()
+        if sys.platform == "linux":
+            subprocess.run([root / "Maintenance.sh", "backup"], check=True, timeout=TIMEOUT)
         identity = (root / "Data/ec_multichain.pem").read_bytes()
         moved = root.rename(base / "Перенос 100%")
         with running(moved) as second:
@@ -133,7 +145,7 @@ def smoke(archive: Path) -> None:
             assert not tasks["downloads"]
         assert checkpoint.read_bytes() == saved
         assert not root.exists()
-        print("Extracted ZIP, second launch, shutdown, relocation and resume passed.")
+        print("Extraction, second launch, shutdown, relocation and resume passed.")
 
 
 if __name__ == "__main__":
