@@ -366,7 +366,7 @@ class TestDownload(TestBase):
         download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True,
                             config=self.create_mock_download_config())
 
-        download.process_alert(Mock(msg=None, status_code=123, url="http://google.com",
+        download.process_alert(Mock(error=libtorrent.error_code(), status_code=123, url="http://google.com",
                                     category=Mock(return_value=libtorrent.alert.category_t.error_notification)),
                                "tracker_error_alert")
 
@@ -379,7 +379,7 @@ class TestDownload(TestBase):
         download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True,
                             config=self.create_mock_download_config())
 
-        download.process_alert(Mock(msg=None, status_code=0, url="http://google.com",
+        download.process_alert(Mock(error=libtorrent.error_code(), status_code=0, url="http://google.com",
                                     category=Mock(return_value=libtorrent.alert.category_t.error_notification)),
                                "tracker_error_alert")
 
@@ -392,11 +392,19 @@ class TestDownload(TestBase):
         download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True,
                             config=self.create_mock_download_config())
 
-        download.process_alert(Mock(msg=None, status_code=-1, url="http://google.com",
+        download.process_alert(Mock(error=libtorrent.error_code(), status_code=-1, url="http://google.com",
                                     category=Mock(return_value=libtorrent.alert.category_t.error_notification)),
                                "tracker_error_alert")
 
         self.assertEqual("Not working", download.tracker_status["http://google.com"][1])
+
+    def test_tracker_error_code(self) -> None:
+        """A nonzero libtorrent error takes precedence over the HTTP status."""
+        download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True,
+                            config=self.create_mock_download_config())
+        error = Mock(value=Mock(return_value=1), message=Mock(return_value="Connection refused"))
+        download.on_tracker_error_alert(Mock(error=error, status_code=0, url="http://example.invalid"))
+        self.assertEqual((-1, "Error: Connection refused"), download.tracker_status["http://example.invalid"])
 
     def test_tracker_warning_alert(self) -> None:
         """

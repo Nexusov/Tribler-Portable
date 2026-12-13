@@ -1,4 +1,8 @@
 {
+    "StrictAnonymity": "Require tunnels for all downloads and seeding",
+    "StrictHelp": "Blocks direct transfers and torrent imports over HTTP and HTTPS. Direct tasks stay saved. Save and restart Tribler to apply.",
+    "StrictActive": "Downloads and seeding require tunnels.",
+    "StrictBlocked": "Skipped {{blocked}} saved tasks.",
     "SearchPlaceholder": "Search for your favorite content",
     "Infohash": "Infohash",
     "Downloads": "Downloads",

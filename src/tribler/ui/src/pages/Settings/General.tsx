@@ -235,10 +235,10 @@ export default function General() {
                             });
                         }
                     }}
-                    id="anonymity_enabled"
+                    id="ask_download_settings"
                 />
                 <label
-                    htmlFor="anonymity_enabled"
+                    htmlFor="ask_download_settings"
                     className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                     {t("AlwaysAsk")}
                 </label>
@@ -246,6 +246,7 @@ export default function General() {
             <div className="flex items-center space-x-2 py-2">
                 <Checkbox
                     checked={!!settings?.libtorrent?.download_defaults?.anonymity_enabled}
+                    disabled={settings?.libtorrent.download_defaults.strict_anonymity}
                     onCheckedChange={(value) => {
                         if (settings) {
                             setSettings({
@@ -271,6 +272,7 @@ export default function General() {
             <div className="flex items-center space-x-2 py-2">
                 <Checkbox
                     checked={!!settings?.libtorrent?.download_defaults?.safeseeding_enabled}
+                    disabled={settings?.libtorrent.download_defaults.strict_anonymity}
                     onCheckedChange={(value) => {
                         if (settings) {
                             setSettings({

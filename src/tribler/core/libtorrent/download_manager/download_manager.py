@@ -57,6 +57,10 @@ DEFAULT_DHT_ROUTERS = [
 logger = logging.getLogger(__name__)
 
 
+class StrictAnonymityError(ValueError):
+    """The portable profile requires a tunnel for this operation."""
+
+
 @dataclasses.dataclass
 class MetainfoLookup:
     """
@@ -113,6 +117,9 @@ class DownloadManager(TaskManager):
         """
         super().__init__()
         self.config = config
+        defaults = config.get("libtorrent/download_defaults")
+        self.strict_anonymity = defaults.get("strict_anonymity") is True
+        self.blocked_checkpoints: set[str] = set()
 
         self.state_dir = Path(config.get("state_dir"))
         self.ltsettings: dict[lt.session, lt.settings_pack] = {}  # Stores a copy of the settings for each lt session
@@ -197,7 +204,7 @@ class DownloadManager(TaskManager):
         self.set_download_states_callback(self.sesscb_states_callback)
 
         # Start upnp
-        if self.config.get("libtorrent/upnp"):
+        if not self.strict_anonymity and self.config.get("libtorrent/upnp"):
             (await self.get_session()).start_upnp()
 
         self.get_session(-1).add_done_callback(lambda s: self.set_session_limits(-1))
@@ -230,7 +237,7 @@ class DownloadManager(TaskManager):
                 infohash_hex = fname[1:-6]
                 try:
                     infohash_raw = binascii.unhexlify(infohash_hex)
-                    if infohash_raw not in self.downloads:
+                    if infohash_raw not in self.downloads and infohash_hex.lower() not in self.blocked_checkpoints:
                         try:
                             os.remove(os.path.join(self.config.get("libtorrent/download_defaults/saveas"), fname))
                         except OSError:
@@ -333,7 +340,7 @@ class DownloadManager(TaskManager):
             settings["mmap_file_size_cutoff"] = 2147483647  # use pwrite for files up to maxint * 16kB ("always")
         else:
             settings["disk_write_mode"] = 1  # always_mmap_write
-            settings["disk_io_write_mode"] = 2  # write_through (flush pieces to disk as they complete validation)
+            settings["disk_io_write_mode"] = 2  # disable_os_cache
             settings["mmap_file_size_cutoff"] = 0  # start memory mapping even for 0 byte files
 
         logger.info("Hops: %d.", hops)
@@ -358,6 +365,12 @@ class DownloadManager(TaskManager):
             settings["enable_incoming_tcp"] = False
             settings["anonymous_mode"] = True
             settings["force_proxy"] = True
+            settings["proxy_tracker_connections"] = True
+            settings["enable_lsd"] = False
+            settings["enable_upnp"] = False
+            settings["enable_natpmp"] = False
+            settings["max_webtorrent_offers"] = 0
+            settings["webtorrent_stun_server"] = ""
 
         self.set_session_settings(ltsession, cast("lt.settings_pack", settings))
         ltsession.set_alert_mask(self.default_alert_mask)
@@ -389,7 +402,6 @@ class DownloadManager(TaskManager):
             ltsession.start_dht()
             for router in DEFAULT_DHT_ROUTERS:
                 ltsession.add_dht_router(*router)
-            ltsession.start_lsd()
 
         logger.info("Started libtorrent session for %d hops on port %d", hops, ltsession.listen_port())
         self.lt_session_shutdown_ready[hops] = True
@@ -402,17 +414,16 @@ class DownloadManager(TaskManager):
         """
         return hops in self.ltsessions
 
+    def _background_hops(self) -> int:
+        """A separate session (-1) tunnels metadata requests through at least one hop."""
+        return max(self.config.get("libtorrent/download_defaults/number_hops"), 1)
+
     def get_session(self, hops: int = 0) -> Future[lt.session]:
         """
         Get the session for the given number of anonymization hops.
         """
         if hops not in self.ltsessions:
-            actual_hops = hops
-
-            # For background downloads we use hops -1, but the actual hop count will never be <1.
-            if hops < 0:
-                default_hops = self.config.get("libtorrent/download_defaults/number_hops")
-                actual_hops = max(default_hops, 1)
+            actual_hops = self._background_hops() if hops < 0 else hops
 
             enable_mmap = self.config.get("libtorrent/allow_mmap") and hops < 0
             self.ltsessions[hops] = self.register_executor_task(f"Create session {hops}",
@@ -575,7 +586,7 @@ class DownloadManager(TaskManager):
                 dcfg.set_dest_dir(self.metadata_tmpdir.name)
             try:
                 download = await self.start_download(tdef=tdef, config=dcfg, hidden=True, checkpoint_disabled=True)
-            except TypeError as e:
+            except (TypeError, StrictAnonymityError) as e:
                 logger.warning(e)
                 return None
             self.metainfo_requests[infohash] = MetainfoLookup(download, 1)
@@ -631,11 +642,24 @@ class DownloadManager(TaskManager):
         else:
             self.get_session(hops).add_done_callback(lambda s: getattr(s.result(), funcname)(*args, **kwargs))
 
+    def check_torrent_uri(self, uri: str) -> None:
+        """Check before expanding links, since even a redirect sends a direct HTTP request."""
+        if self.strict_anonymity and URL(uri).scheme in ("http", "https"):
+            raise StrictAnonymityError("Strict anonymity blocks HTTP torrent imports. Use a magnet or local file.")
+
+    def _check_download_hops(self, hops: int) -> None:
+        if not self.strict_anonymity:
+            return
+        if hops < 1:
+            raise StrictAnonymityError("Strict anonymity requires at least one hop. Enable anonymous downloading.")
+        if hops > len(self.socks_listen_ports) or not self.socks_listen_ports[hops - 1]:
+            raise StrictAnonymityError("Strict anonymity requires an active SOCKS server for the selected hop count.")
+
     async def start_download_from_uri(self, uri: str, config: DownloadConfig | None = None) -> Download:
         """
         Start a download from the given uri.
         """
-        logger.info("Start download from URI: %s", uri)
+        self.check_torrent_uri(uri)
 
         uri, _ = await unshorten(uri)
         scheme = URL(uri).scheme
@@ -683,6 +707,10 @@ class DownloadManager(TaskManager):
             config = DownloadConfig.from_defaults(self.config)
             logger.info("Use a default config.")
 
+        hops = config.get_hops()
+        background_lookup = hops == -1 and hidden and checkpoint_disabled
+        self._check_download_hops(self._background_hops() if background_lookup else hops)
+
         # the priority of the parameters is: (1) tdef, (2) torrent_file.
         # so if we have tdef, and torrent_file will be ignored, and so on.
         if tdef is None:
@@ -696,6 +724,8 @@ class DownloadManager(TaskManager):
         assert tdef is not None, "tdef MUST not be None after loading torrent"
 
         infohash = tdef.infohash
+        if self.blocked_checkpoints and infohash.hex() in self.blocked_checkpoints:
+            raise StrictAnonymityError("Strict anonymity preserved an existing checkpoint for this torrent.")
         download = self.get_download(infohash)
 
         if download and infohash not in self.metainfo_requests:
@@ -951,6 +981,7 @@ class DownloadManager(TaskManager):
         """
         Update the amount of hops for a specified download. This can be done on runtime.
         """
+        self._check_download_hops(new_hops)
         infohash = hexlify(download.tdef.infohash)
         logger.info("Updating the amount of hops of download %s", infohash)
         await download.save_resume_data()
@@ -1063,6 +1094,9 @@ class DownloadManager(TaskManager):
         self._logger.info("Load checkpoints...")
         checkpoint_filenames = sorted(self.get_checkpoint_dir().glob("*.conf"), key=lambda p: len(p.parts[-1]))
         self.checkpoints_count = len(checkpoint_filenames)
+        if self.strict_anonymity:
+            # Reserve pending jobs so a concurrent add cannot overwrite a skipped checkpoint.
+            self.blocked_checkpoints.update(path.stem.lower() for path in checkpoint_filenames)
         for i, filename in enumerate(checkpoint_filenames, start=1):
             await self.load_checkpoint(filename)
             self.checkpoints_loaded = i
@@ -1138,8 +1172,14 @@ class DownloadManager(TaskManager):
         try:
             config = DownloadConfig.from_defaults(self.config)
             config.read(str(filename), config)
+            self._check_download_hops(config.get_hops())
+            self.blocked_checkpoints.discard(Path(filename).stem.lower())
             upgrade_checkpoint(config)
             config.write(str(filename))
+        except StrictAnonymityError as error:
+            self.blocked_checkpoints.add(Path(filename).stem.lower())
+            self._logger.warning("Skipped checkpoint: %s", error)
+            return False
         except Exception:
             self._logger.exception("Could not open checkpoint file %s", filename)
             return False
@@ -1149,7 +1189,8 @@ class DownloadManager(TaskManager):
         if resumedata is None:
             self._logger.exception("Could not open checkpoint file %s, missing resumedata.", filename)
             return False
-        resumedata.flags |= int(lt.torrent_flags.no_verify_files)
+        # A removable drive may have changed since the checkpoint was saved.
+        resumedata.flags &= ~int(lt.torrent_flags.no_verify_files)
 
         tdef = TorrentDef(resumedata)
 

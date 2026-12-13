@@ -91,7 +91,11 @@ const downloadColumns: ColumnDef<Download>[] = [
         },
         cell: ({row}) => {
             if (row.original.all_time_ratio == 0) return <span>-</span>;
-            return <span className="text-nowrap">{row.original.all_time_ratio < 0 ? String(`∞`) : row.original.all_time_ratio.toFixed(2)}</span>;
+            return (
+                <span className="text-nowrap">
+                    {row.original.all_time_ratio < 0 ? String(`∞`) : row.original.all_time_ratio.toFixed(2)}
+                </span>
+            );
         },
     },
     {
@@ -251,7 +255,12 @@ function Progress({progress, color}: {progress: number; color: string}) {
         <canvas
             ref={ref}
             className={`rounded-sm ${color}`}
-            style={{height: "calc(var(--user-font-size, 16px) + 7px)", width: "100%", background: "white", border: "1px solid #2f2f2f"}}
+            style={{
+                height: "calc(var(--user-font-size, 16px) + 7px)",
+                width: "100%",
+                background: "white",
+                border: "1px solid #2f2f2f",
+            }}
         />
     );
 }
@@ -262,6 +271,7 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
 
     const [filters, setFilters] = useState<{id: string; value: string}[]>([]);
     const [downloads, setDownloads] = useState<Download[]>([]);
+    const [blocked, setBlocked] = useState<number | null>(null);
     const [selectedDownloads, _setSelectedDownloads] = useState<Download[]>([]);
 
     const prevSelectedDownloads = usePrevious(selectedDownloads);
@@ -309,8 +319,10 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
         // Don't bother the user on error, just try again later.
         const response = await triblerService.getDownloads(infohash, !!infohash, !!infohash, !!infohash);
         if (response !== undefined && !isErrorDict(response)) {
+            const {checkpoints} = response;
+            setBlocked(checkpoints.strict_anonymity && checkpoints.all_loaded ? checkpoints.blocked : null);
             setDownloads(
-                response.filter((download: Download) => {
+                response.downloads.filter((download: Download) => {
                     return statusFilter.includes(download.status_code);
                 })
             );
@@ -346,6 +358,14 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
             <ResizablePanel defaultSize={75} className="min-h-[50px]" id="download-list">
                 <div className="space-y-6 min-h-[200px]">
                     <Card className="border-none shadow-none">
+                        {blocked !== null && (
+                            <p role="status" className="border-b bg-muted px-4 py-2 text-sm">
+                                {t("StrictActive", "Tunnel-only downloads enabled.")}
+                                {blocked > 0 &&
+                                    " " +
+                                        t("StrictBlocked", {blocked, defaultValue: "Skipped {{blocked}} saved tasks."})}
+                            </p>
+                        )}
                         <CardHeader className="md:flex-row md:justify-between space-y-0 items-center px-4 py-1.5">
                             <div className="flex flex-nowrap items-center">
                                 <ActionButtons

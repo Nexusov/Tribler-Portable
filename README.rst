@@ -1,7 +1,8 @@
 Tribler Portable for Windows x64
 ================================
 
-`Download the portable ZIP <https://github.com/Nexusov/tribler/releases/latest>`_ ·
+`Experimental ZIP <https://github.com/Nexusov/tribler/releases/tag/v8.4.3-portable.2>`_ ·
+`Stable release <https://github.com/Nexusov/tribler/releases/latest>`_ ·
 `Setup and build instructions <build/portable/README.md>`_ ·
 `Upstream Tribler <https://github.com/Tribler/tribler>`_
 
@@ -11,9 +12,16 @@ partial download estimates. Extract the entire ZIP into a writable folder
 and run **Tribler.exe**. Use **Quit** in the notification area before moving it.
 Keep your initialized Data folder private.
 
+This experimental branch ships libtorrent 2.1.3 and Rust tunnels 0.1.76.
+Back up your profile before trying it. To require tunneled transfers, open
+**Settings → Anonymity**, enable the checkbox, save and restart Tribler.
+
 Распакуйте ZIP в доступную для записи папку и запустите **Tribler.exe**.
 Настройки и ключи хранятся в **Data**, загрузки по умолчанию в **Downloads**.
 Перед переносом завершите работу через **Quit** в трее.
+Это экспериментальная сборка. Сначала сделайте копию профиля.
+Режим «Загружать и раздавать только через туннели» включается
+в разделе **Настройки → Анонимность**. Сохраните изменения и перезапустите Tribler.
 
 Original project documentation
 ------------------------------

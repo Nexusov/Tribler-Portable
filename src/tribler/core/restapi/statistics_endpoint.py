@@ -9,15 +9,16 @@ import ipv8_rust_tunnels
 from aiohttp import web
 from aiohttp_apispec import docs, json_schema
 from ipv8.REST.schema import schema
+from ipv8_rust_tunnels import NotOpenError
 from marshmallow.fields import Integer, String
 
 from tribler.core.restapi.rest_endpoint import HTTP_NOT_FOUND, MAX_REQUEST_SIZE, RESTEndpoint, RESTResponse
 
 if TYPE_CHECKING:
-    from ipv8.messaging.interfaces.statistics_endpoint import StatisticsEndpoint as IPv8StatsEndpoint
 
     from tribler.core.content_discovery.community import ContentDiscoveryCommunity
     from tribler.core.session import Session
+    from tribler.core.tunnel.community import TriblerTunnelCommunity
 
 
 class Socks5StatsDict(TypedDict):
@@ -83,6 +84,7 @@ class StatisticsEndpoint(RESTEndpoint):
         super().__init__(middlewares, client_max_size)
         self.session: Session | None = None
         self.content_discovery_community: ContentDiscoveryCommunity | None = None
+        self.tunnel_community: TriblerTunnelCommunity | None = None
 
         self.app.add_routes([web.get("/tribler", self.get_tribler_stats),
                              web.get("/ipv8", self.get_ipv8_stats),
@@ -145,10 +147,10 @@ class StatisticsEndpoint(RESTEndpoint):
             lt_stats["total_sent_bytes"] = sum([s["sent_bytes"] for s in lt_stats["sessions"]])
             stats_dict["libtorrent"] = lt_stats
 
-        if self.session and self.session.rust_endpoint:
+        if self.tunnel_community and self.tunnel_community.engine:
             stats_dict["socks5_sessions"] = cast(
                 "list[Socks5StatsDict]",
-                self.session.rust_endpoint.get_socks5_statistics()
+                self.tunnel_community.engine.get_socks5_statistics()
             )
 
         version = ipv8_rust_tunnels.__version__
@@ -175,12 +177,15 @@ class StatisticsEndpoint(RESTEndpoint):
         Return general statistics of IPv8.
         """
         stats_dict = {}
-        if self.session and self.session.ipv8:
-            stats_ep = cast("IPv8StatsEndpoint", self.session.ipv8.endpoint)
-            stats_dict = {
-                "total_up": stats_ep.bytes_up,
-                "total_down": stats_ep.bytes_down
-            }
+        if self.session and self.session.rust_endpoint:
+            try:
+                _, bytes_up, _, bytes_down, _ = self.session.rust_endpoint.get_socket_statistics()
+                stats_dict = {
+                    "total_up": bytes_up,
+                    "total_down": bytes_down,
+                }
+            except NotOpenError:
+                pass
         return RESTResponse({"ipv8_statistics": stats_dict})
 
     @docs(
@@ -218,7 +223,7 @@ class StatisticsEndpoint(RESTEndpoint):
             try:
                 usage = shutil.disk_usage(os.path.join(*path_parts))
                 return RESTResponse({"statistics": {"total": usage.total, "used": usage.used, "free": usage.free}})
-            except FileNotFoundError:
+            except OSError:
                 path_parts = path_parts[:-1]
         return RESTResponse({"error": {"handled": True, "message": "No stats for directory!"}},
                             status=HTTP_NOT_FOUND)

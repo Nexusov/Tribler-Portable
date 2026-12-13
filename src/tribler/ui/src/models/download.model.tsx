@@ -4,6 +4,11 @@ import {Peer} from "./bittorrentpeer.model";
 import {File} from "./file.model";
 import {Tracker} from "./tracker.model";
 
+export type DownloadList = {
+    downloads: Download[];
+    checkpoints: {strict_anonymity: boolean; blocked: number; all_loaded: boolean};
+};
+
 export enum StatusCode {
     ALLOCATING_DISKSPACE = 0,
     WAITING_FOR_HASHCHECK = 1,

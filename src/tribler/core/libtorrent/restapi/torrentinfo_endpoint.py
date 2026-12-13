@@ -24,6 +24,7 @@ from marshmallow.fields import Boolean, Integer, List, Nested, String
 from yarl import URL
 
 from tribler.core.database.orm_bindings.torrent_metadata import tdef_to_metadata_dict
+from tribler.core.libtorrent.download_manager.download_manager import StrictAnonymityError
 from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.libtorrent.uris import unshorten, url_to_path
 from tribler.core.notifier import Notification
@@ -187,7 +188,6 @@ class TorrentInfoEndpoint(RESTEndpoint):
         i_hops = 0
         p_uri = params.get("uri")
         skip_check_metainfo = params.get("skipmagnet", False)
-        self._logger.info("URI: %s", p_uri)
         if hops:
             try:
                 i_hops = int(hops)
@@ -202,6 +202,11 @@ class TorrentInfoEndpoint(RESTEndpoint):
                                     "handled": True,
                                     "message": "uri parameter missing"
                                 }}, status=HTTP_BAD_REQUEST)
+
+        try:
+            self.download_manager.check_torrent_uri(p_uri)
+        except StrictAnonymityError as error:
+            return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
 
         uri, valid_cert = await unshorten(p_uri)
         scheme = URL(uri).scheme

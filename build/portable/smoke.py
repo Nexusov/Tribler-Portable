@@ -4,6 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -34,7 +35,7 @@ class Client:
         connection = HTTPConnection(HOST, self.port, timeout=TIMEOUT)
         headers = {"X-Api-Key": self.key}
         if data:
-            headers["Content-Type"] = "applications/x-bittorrent"
+            headers["Content-Type"] = "application/json" if method == "POST" else "applications/x-bittorrent"
         try:
             connection.request(method, path, body=data, headers=headers)
             response = connection.getresponse()
@@ -102,8 +103,13 @@ def smoke(archive: Path) -> None:
         for directory in ("Data", "Downloads", "Temp"):
             assert not (root / directory).exists()
         with running(root) as first:
-            assert b"Tribler Portable" in first.request("/ui/")
-            assert len(first.request("/ui/assets/index-CjFvaggu.js")) > 2_000_000
+            page = first.request("/ui/").decode()
+            assert "Tribler Portable" in page
+            asset = re.search(r'src="\./(assets/index-[\w-]+\.js)"', page)
+            assert asset and b"StrictAnonymity" in first.request("/ui/" + asset[1])
+            statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]
+            assert statistics["endpoint_version"] == "0.1.76"
+            assert statistics["socks5_sessions"]
             first.add_fixture()
             first.verify_download()
         identity = (root / "Data/ec_multichain.pem").read_bytes()
@@ -111,6 +117,16 @@ def smoke(archive: Path) -> None:
         with running(moved) as second:
             assert (moved / "Data/ec_multichain.pem").read_bytes() == identity
             second.verify_download()
+            settings = {"libtorrent": {"download_defaults": {"strict_anonymity": True}}}
+            second.request("/api/settings", "POST", json.dumps(settings).encode())
+        checkpoint, = (moved / "Data/dlcheckpoints").glob("*.conf")
+        saved = checkpoint.read_bytes()
+        with running(moved) as strict:
+            tasks = json.loads(strict.request("/api/downloads"))
+            assert tasks["checkpoints"]["strict_anonymity"]
+            assert tasks["checkpoints"]["blocked"] == 1
+            assert not tasks["downloads"]
+        assert checkpoint.read_bytes() == saved
         assert not root.exists()
         print("Extracted ZIP, second launch, shutdown, relocation and resume passed.")
 

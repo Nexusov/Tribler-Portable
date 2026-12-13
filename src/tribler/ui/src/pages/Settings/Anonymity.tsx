@@ -1,6 +1,7 @@
 import SaveButton from "./SaveButton";
 import toast from "react-hot-toast";
 import {Slider} from "@/components/ui/slider";
+import {Checkbox} from "@/components/ui/checkbox";
 import {Settings} from "@/models/settings.model";
 import {triblerService} from "@/services/tribler.service";
 import {isErrorDict} from "@/services/reporting";
@@ -10,6 +11,7 @@ import {useTranslation} from "react-i18next";
 export default function Anonimity() {
     const {t} = useTranslation();
     const [settings, setSettings] = useState<Settings>();
+    const defaults = settings?.libtorrent.download_defaults;
 
     useEffect(() => {
         (async () => {
@@ -80,14 +82,54 @@ export default function Anonimity() {
                 </span>
             </div>
             <br />
+            <div className="mt-4 border-t pt-3">
+                <div className="flex items-center gap-2">
+                    <Checkbox
+                        id="strict-anonymity"
+                        aria-describedby="strict-help"
+                        disabled={!settings}
+                        checked={defaults?.strict_anonymity === true}
+                        onCheckedChange={(checked) => {
+                            if (!settings || !defaults) {
+                                return;
+                            }
+
+                            const strict = checked === true;
+                            setSettings({
+                                ...settings,
+                                libtorrent: {
+                                    ...settings.libtorrent,
+                                    download_defaults: {
+                                        ...defaults,
+                                        strict_anonymity: strict,
+                                        anonymity_enabled: strict || defaults.anonymity_enabled,
+                                        safeseeding_enabled: strict || defaults.safeseeding_enabled,
+                                    },
+                                },
+                            });
+                        }}
+                    />
+                    <label htmlFor="strict-anonymity" className="cursor-pointer py-3 text-sm font-medium">
+                        {t("StrictAnonymity", "Require tunnels for all downloads")}
+                    </label>
+                </div>
+                <p id="strict-help" className="mb-3 text-sm text-muted-foreground">
+                    {t(
+                        "StrictHelp",
+                        "Blocks direct transfers and HTTP torrent imports. Direct tasks stay saved. Save and restart Tribler to apply."
+                    )}
+                </p>
+            </div>
             <SaveButton
                 onClick={async () => {
                     if (settings) {
-                        const response = await triblerService.setSettings(settings);
+                        const response = await triblerService.setSettings({libtorrent: settings.libtorrent});
                         if (response === undefined) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            toast.error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
+                            throw new Error(t("ToastErrorGenNetworkErr"));
+                        }
+
+                        if (isErrorDict(response)) {
+                            throw new Error(response.error.message);
                         }
                     }
                 }}

@@ -1,4 +1,4 @@
-import {Download} from "@/models/download.model";
+import {DownloadList} from "@/models/download.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
 import {File as BTFile} from "@/models/file.model";
 import {Path} from "@/models/path.model";
@@ -22,6 +22,7 @@ export class TriblerService {
     private events: EventSource;
     // Store a cached version of the GuiSettings to prevent from having to call the server every time we need them.
     public guiSettings: GuiSettings = {};
+    public strictAnonymityActive = false;
     public version: string | undefined;
 
     constructor() {
@@ -65,13 +66,13 @@ export class TriblerService {
         getPeers: boolean = false,
         getPieces: boolean = false,
         getAvailability: boolean = false
-    ): Promise<undefined | ErrorDict | Download[]> {
+    ): Promise<undefined | ErrorDict | DownloadList> {
         try {
             return (
                 await this.http.get(
                     `/downloads?infohash=${infohash}&get_peers=${+getPeers}&get_pieces=${+getPieces}&get_availability=${+getAvailability}`
                 )
-            ).data.downloads;
+            ).data;
         } catch (error) {
             return formatAxiosError(error as Error | AxiosError);
         }
@@ -431,7 +432,8 @@ export class TriblerService {
 
     async getSettings(): Promise<undefined | ErrorDict | Settings> {
         try {
-            const settings = (await this.http.get("/settings")).data.settings;
+            const {settings, strict_anonymity_active} = (await this.http.get("/settings")).data;
+            this.strictAnonymityActive = strict_anonymity_active === true;
             this.guiSettings = {...settings?.ui, ...this.guiSettings};
             return settings;
         } catch (error) {

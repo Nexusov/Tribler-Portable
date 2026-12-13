@@ -12,11 +12,12 @@ from aiohttp import web
 from aiohttp.web_exceptions import HTTPPartialContent, HTTPRequestRangeNotSatisfiable
 from aiohttp.web_response import StreamResponse
 from aiohttp_apispec import docs, json_schema
-from ipv8.messaging.anonymization.tunnel import PEER_FLAG_EXIT_BT
+from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT
 from ipv8.REST.schema import schema
 from marshmallow.fields import Boolean, Float, Integer, List, String
 
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig, PostHandleOp
+from tribler.core.libtorrent.download_manager.download_manager import StrictAnonymityError
 from tribler.core.libtorrent.download_manager.download_state import DOWNLOAD, UPLOAD, DownloadStatus
 from tribler.core.libtorrent.download_manager.stream import StreamReader
 from tribler.core.libtorrent.torrentdef import TorrentDef
@@ -237,6 +238,8 @@ class DownloadsEndpoint(RESTEndpoint):
                         TOTAL: Integer,
                         LOADED: Integer,
                         ALL_LOADED: Boolean,
+                        "strict_anonymity": Boolean,
+                        "blocked": Integer,
                     })
                 }),
             }
@@ -259,10 +262,13 @@ class DownloadsEndpoint(RESTEndpoint):
         get_availability = params.get("get_availability", "0") == "1"
         unfiltered = not params.get("infohash")
 
+        strict_anonymity = self.download_manager.strict_anonymity is True
         checkpoints = {
             TOTAL: self.download_manager.checkpoints_count,
             LOADED: self.download_manager.checkpoints_loaded,
             ALL_LOADED: self.download_manager.all_checkpoints_are_loaded,
+            "strict_anonymity": strict_anonymity,
+            "blocked": len(self.download_manager.blocked_checkpoints) if strict_anonymity else 0,
         }
 
         result = []
@@ -465,6 +471,8 @@ class DownloadsEndpoint(RESTEndpoint):
             self._post_handle_events(download)
             if params.get("only_metadata", "false") != "false":
                 download.stop_after_metainfo()
+        except StrictAnonymityError as error:
+            return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
         except Exception as e:
             return RESTResponse({"error": {
                                     "handled": True,
@@ -566,6 +574,8 @@ class DownloadsEndpoint(RESTEndpoint):
             anon_hops = int(parameters["anon_hops"])
             try:
                 await self.download_manager.update_hops(download, anon_hops)
+            except StrictAnonymityError as error:
+                return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
             except Exception as e:
                 self._logger.exception(e)
                 return return_handled_exception(e)

@@ -182,8 +182,8 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 setError(`${t("ToastErrorGetSettings")} ${newSettings.error.message}`);
                 return;
             }
-            const safeSeeding = !!newSettings?.libtorrent?.download_defaults?.safeseeding_enabled;
-            const safeDownloading = !!newSettings?.libtorrent?.download_defaults?.anonymity_enabled;
+            const safeSeeding = triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.safeseeding_enabled;
+            const safeDownloading = triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.anonymity_enabled;
             setSettings(newSettings);
             setParams((prev) => ({
                 ...prev,
@@ -370,6 +370,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 <div className="flex items-center space-x-2">
                     <Checkbox
                         checked={params.anon_hops !== 0}
+                        disabled={triblerService.strictAnonymityActive}
                         onCheckedChange={(value) => {
                             setParams({
                                 ...params,
@@ -392,7 +393,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                         <Slider
                             className="w-64"
                             value={[params.anon_hops === undefined ? 0 : params.anon_hops]}
-                            min={0}
+                            min={triblerService.strictAnonymityActive ? 1 : 0}
                             max={3}
                             step={1}
                             onValueChange={(value) => {

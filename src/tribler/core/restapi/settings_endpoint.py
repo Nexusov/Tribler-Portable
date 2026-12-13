@@ -43,6 +43,7 @@ class SettingsEndpoint(RESTEndpoint):
         self._logger.info("Get settings. Request: %s", str(request))
         return RESTResponse({
             "settings": self.config.configuration,
+            "strict_anonymity_active": bool(self.download_manager and self.download_manager.strict_anonymity),
         })
 
     @docs(
@@ -61,7 +62,6 @@ class SettingsEndpoint(RESTEndpoint):
         """
         settings = await request.json()
         has_lt_settings = "libtorrent" in settings
-        self._logger.info("Received settings: %s", settings)
         self._recursive_merge_settings(settings)
         self.config.write()
 

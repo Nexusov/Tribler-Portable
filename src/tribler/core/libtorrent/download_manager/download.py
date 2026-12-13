@@ -596,8 +596,8 @@ class Download(TaskManager):
         self._logger.info("On tracker error alert: %s", str(alert))
         url = alert.url
 
-        if alert.msg:
-            status = "Error: " + alert.msg
+        if alert.error.value():
+            status = "Error: " + alert.error.message()
         elif alert.status_code > 0:
             status = f"HTTP status code {alert.status_code:d}"
         elif alert.status_code == 0:

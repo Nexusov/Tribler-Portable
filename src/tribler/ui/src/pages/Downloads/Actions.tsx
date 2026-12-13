@@ -547,7 +547,7 @@ export function ActionMenu({selectedDownloads, onClick}: {selectedDownloads: Dow
                         {t("ChangeAnonymity")}
                     </ContextMenuSubTrigger>
                     <ContextMenuSubContent className="w-48 bg-neutral-50 dark:bg-neutral-950">
-                        <ContextMenuItem onClick={() => selectedDownloads.length > 0 && setAnonymityDialogOpen(true)}>
+                        <ContextMenuItem disabled={triblerService.strictAnonymityActive} onClick={() => selectedDownloads.length > 0 && setAnonymityDialogOpen(true)}>
                             <span>{t("ZeroHops")}</span>
                         </ContextMenuItem>
                         <ContextMenuItem onClick={() => setHops(selectedDownloads, 1, t)}>

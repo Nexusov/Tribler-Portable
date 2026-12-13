@@ -9,14 +9,32 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+from urllib.request import urlopen
 from zipfile import ZIP_DEFLATED, ZipFile
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SRC = REPO / "src"
 INSTALLER_SHA256 = "af007ac7e77d823ea7beba1e4762fcf112a50e710b668f2ba923feceeac038dd"
+WHEELS = {
+    "b4/39/ffa11ccab35415f055ece60ae5b685b07b253221479e2c466bbe355dee58/ipv8_rust_tunnels-0.1.76-cp312-cp312-win_amd64.whl":
+        "12b0bf7ab530cec70e67e66c8f870511bfa2c1fd03673de075dc35b36ffaacd4",
+    "65/fc/67376d03365c9b9ff62872dd4c73714ad78d28091675f45a6c31cf9a3fe0/libtorrent-2.1.3-cp312-cp312-win_amd64.whl":
+        "9cb8cbf4dc96b9570908d3db606bd2d50cd951b9568e7b7c0fb95e13734929e9",
+}
 MODULES = (
     "tribler/portable_paths.py",
+    "tribler/core/components.py",
+    "tribler/core/notifier.py",
+    "tribler/core/session.py",
+    "tribler/core/tunnel/community.py",
+    "tribler/core/tunnel/discovery.py",
+    "tribler/core/restapi/events_endpoint.py",
+    "tribler/core/restapi/settings_endpoint.py",
+    "tribler/core/restapi/statistics_endpoint.py",
+    "tribler/core/libtorrent/download_manager/download.py",
+    "tribler/core/libtorrent/restapi/downloads_endpoint.py",
+    "tribler/core/libtorrent/restapi/torrentinfo_endpoint.py",
     "tribler/core/libtorrent/download_manager/download_config.py",
     "tribler/core/libtorrent/download_manager/download_manager.py",
     "tribler/core/libtorrent/download_manager/download_state.py",
@@ -30,13 +48,41 @@ def compile_module(source: Path, target: Path) -> None:
                        doraise=True, optimize=1, invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
 
 
-def prepare(installer: Path, seven_zip: str, root: Path) -> None:
+def install_network_stack(lib: Path, cache: Path) -> None:
+    cache.mkdir(parents=True, exist_ok=True)
+    for location, digest in WHEELS.items():
+        wheel = cache / Path(location).name
+        if not wheel.exists():
+            with urlopen(f"https://files.pythonhosted.org/packages/{location}", timeout=120) as response:
+                body = response.read()
+            if hashlib.sha256(body).hexdigest() != digest:
+                raise ValueError(f"Incorrect download for {wheel.name}")
+            wheel.write_bytes(body)
+        if hashlib.sha256(wheel.read_bytes()).hexdigest() != digest:
+            raise ValueError(f"Incorrect SHA-256 for {wheel.name}")
+        with ZipFile(wheel) as package:
+            package.extractall(lib)
+
+    ipv8 = REPO / "pyipv8"
+    compile_module(ipv8 / "ipv8_service.py", lib / "ipv8_service.pyc")
+    for source in (ipv8 / "ipv8").rglob("*.py"):
+        relative = source.relative_to(ipv8)
+        if "test" not in relative.parts:
+            compile_module(source, (lib / relative).with_suffix(".pyc"))
+    shutil.copyfile(ipv8 / "LICENSE", lib / "ipv8/LICENSE")
+    shutil.copyfile(HERE / "libtorrent-LICENSE.txt", lib / "libtorrent/LICENSE.txt")
+
+
+def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
     if hashlib.sha256(installer.read_bytes()).hexdigest() != INSTALLER_SHA256:
         raise ValueError("Expected the official Tribler_8.4.3_x64.exe from GitHub Releases")
 
     subprocess.run([seven_zip, "x", str(installer), f"-o{root}", "-y", "-x!$PLUGINSDIR", "-x!Uninstall.exe.nsis",
-                    "-x!tribler.nsi"], check=True)
+                    "-x!tribler.nsi", "-x!lib/ipv8/*", "-x!lib/ipv8_rust_tunnels/*", "-x!lib/libtorrent/*",
+                    "-x!lib/tribler/core/tunnel/payload.pyc", "-x!tribler_source/tribler/core/tunnel/payload.py",
+                    "-x!lib/tribler/ui/dist/*", "-x!tribler_source/tribler/ui/dist/*"], check=True)
     lib = root / "lib"
+    install_network_stack(lib, cache)
     for module in MODULES:
         compile_module(SRC / module, (lib / module).with_suffix(".pyc"))
         shutil.copyfile(SRC / module, root / "tribler_source" / module)
@@ -51,13 +97,15 @@ def prepare(installer: Path, seven_zip: str, root: Path) -> None:
     with ZipFile(archive) as original, ZipFile(rebuilt, "w", ZIP_DEFLATED) as output:
         original.getinfo(main_name)
         for item in original.infolist():
-            if item.filename != main_name:
+            if item.filename not in (main_name, "ipv8_service.pyc") and not item.filename.startswith(
+                ("ipv8_rust_tunnels-", "libtorrent-")
+            ):
                 output.writestr(item, original.read(item))
         output.write(main, main_name)
     rebuilt.replace(archive)
 
     for folder in (lib, root / "tribler_source"):
-        shutil.copyfile(HERE / "index.html", folder / "tribler/ui/dist/index.html")
+        shutil.copytree(SRC / "tribler/ui/dist", folder / "tribler/ui/dist", dirs_exist_ok=True)
     shutil.copyfile(REPO / "LICENSE.txt", root / "LICENSE.txt")
     shutil.copyfile(HERE / "README.md", root / "README.md")
     (root / "portable.ini").write_text("[Tribler]\nPortable=1\n", encoding="ascii")
@@ -68,13 +116,14 @@ def build() -> None:
     parser.add_argument("installer", type=Path)
     parser.add_argument("output", type=Path)
     parser.add_argument("--seven-zip", default="7z.exe")
+    parser.add_argument("--cache", type=Path, default=REPO / "output/wheels")
     args = parser.parse_args()
     if sys.version_info[:2] != (3, 12) or sys.platform != "win32" or sys.maxsize <= 2**32:
         parser.error("Use Windows x64 CPython 3.12")
 
     with tempfile.TemporaryDirectory() as work:
         root = Path(work) / "Tribler Portable"
-        prepare(args.installer.resolve(), args.seven_zip, root)
+        prepare(args.installer.resolve(), args.seven_zip, root, args.cache)
         lib = root / "lib"
         # Let the test process unload native DLLs before cleaning the staging directory.
         subprocess.run([sys.executable, "-B", str(HERE / "test_package.py"), str(lib)], check=True)

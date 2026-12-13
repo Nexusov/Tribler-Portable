@@ -74,6 +74,7 @@ export interface Settings {
         clear_orphaned_parts: boolean;
         allow_mmap: boolean;
         download_defaults: {
+            strict_anonymity?: boolean;
             anonymity_enabled: boolean;
             number_hops: number;
             safeseeding_enabled: boolean;
