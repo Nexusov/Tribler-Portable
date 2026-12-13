@@ -74,11 +74,15 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
     if hashlib.sha256(installer.read_bytes()).hexdigest() != INSTALLER_SHA256:
         raise ValueError("Expected the official Tribler_8.4.3_x64.exe from GitHub Releases")
 
-    subprocess.run([seven_zip, "x", str(installer), f"-o{root}", "-y", "-x!$PLUGINSDIR", "-x!Uninstall.exe.nsis",
-                    "-x!tribler.nsi", "-x!lib/ipv8/*", "-x!lib/ipv8_rust_tunnels/*", "-x!lib/libtorrent/*",
+    # Upstream reset scripts target the installed profile and downloads outside this folder.
+    subprocess.run([seven_zip, "x", str(installer), f"-o{root}", "-y", "-xr!*.bat", "-x!$PLUGINSDIR",
+                    "-x!Uninstall.exe.nsis", "-x!tribler.nsi", "-x!lib/ipv8/*", "-x!lib/ipv8_rust_tunnels/*",
+                    "-x!lib/libtorrent/*",
                     "-x!lib/tribler/core/*", "-x!tribler_source/tribler/core/*",
                     "-x!lib/tribler/ui/dist/*", "-x!tribler_source/tribler/ui/dist/*"], check=True)
     lib = root / "lib"
+    if any(root.rglob("*.bat")):
+        raise ValueError("Unexpected upstream batch script in the portable package")
     install_network_stack(lib, cache)
     package_sources(root)
 

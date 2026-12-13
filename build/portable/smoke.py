@@ -99,6 +99,7 @@ def smoke(archive: Path) -> None:
         base = Path(work).resolve()
         root = base / "Tribler Portable"
         with ZipFile(archive) as package:
+            assert not any(name.lower().endswith(".bat") for name in package.namelist())
             package.extractall(work)
         for directory in ("Data", "Downloads", "Temp"):
             assert not (root / directory).exists()
