@@ -70,6 +70,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd output && sha256sum --check *.zip.sha256)
-          gh release create "$GITHUB_REF_NAME" --verify-tag --latest \
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "Tribler Portable ${GITHUB_REF_NAME#v} · Windows x64" \
             --notes-file "build/portable/releases/$GITHUB_REF_NAME.md" output/*.zip output/*.zip.sha256
