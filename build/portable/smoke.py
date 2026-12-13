@@ -126,6 +126,7 @@ def smoke(archive: Path) -> None:
             statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]
             assert statistics["endpoint_version"] == "0.1.76+portable.3"
             assert statistics["socks5_sessions"]
+            assert statistics["tunnel_exits"] >= 0 and statistics["tunnel_peers"] >= 0
             first.add_fixture()
             first.verify_download()
         if sys.platform == "linux":

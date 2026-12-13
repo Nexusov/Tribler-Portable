@@ -1,5 +1,13 @@
 # Tribler Portable
 
+## [1.1.1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.1)
+
+* Run Tribler Portable on Linux x86_64 with a bundled Python runtime, updates and backups.
+* Search for exits in parallel at startup. Recheck recent contacts and build routes when an exit responds.
+* Show the exit count and distinguish finding exits from building a tunnel. Fix Russian translations.
+
+Tunneled downloads wait for a usable exit. They never switch to a direct connection.
+
 ## [1.0.2](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.2)
 
 * Retry stalled uTP transfers with a smaller receive window when a peer reconnects after packet loss.

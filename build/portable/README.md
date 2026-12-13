@@ -1,18 +1,19 @@
-# Tribler Portable 1.0.2
+# Tribler Portable 1.1.1
 
-Independent Windows x64 build based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
+Independent Windows x64 and Linux x86_64 builds based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
 Includes libtorrent 2.1.3 and Rust tunnels 0.1.76 with fixes for multi-hop routes and HTTP trackers.
 
 ## Run the portable package
 
-1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.2) to a writable folder.
-   Keep `portable.ini` beside `Tribler.exe`. The package includes Python.
-2. Run `Tribler.exe` and choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
-3. Close the tab to leave transfers running. To reopen the interface, choose **Open** from the tray
-   or run `Tribler.exe` again. The local port may change between sessions.
-4. Choose **Quit** from the tray and wait for Tribler to exit before moving the folder or removing the drive.
+1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.1) to a writable folder.
+   On Linux use `tar -xzf Tribler-Portable-1.1.1-linux-x86_64.tar.gz` on a drive that allows execution.
+2. Run `Tribler.exe` on Windows or `./tribler` on Linux. Keep `portable.ini` beside the executable.
+3. Choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
+4. Closing the tab leaves transfers running. Launch again to reopen the interface.
+   Use **Shutdown** to stop the app before moving the folder or removing the drive.
 
-The first run creates a separate profile. You can keep a standard installation on the same PC.
+The packages include Python. Linux uses browser controls without a tray icon.
+Keep separate Windows and Linux profiles. A standard installation can coexist with the portable copy.
 Use one portable profile per browser profile.
 
 | Folder | Contents |
@@ -21,14 +22,16 @@ Use one portable profile per browser profile.
 | `Downloads` | Default destination for downloaded files |
 | `Temp` | Temporary files and the lock that prevents a second instance |
 
-**Keep `Data` private.** Share only the original ZIP. Windows and your browser can retain history or cache files.
+**Keep `Data` private.** Share only the original archive. Your operating system and your browser can retain history or cache files.
 
 ## Require tunnels for downloads and seeding
 
 This option is off by default. In **Settings → Anonymity**, enable **Require tunnels for all downloads and seeding**.
-Click **Save**, choose **Quit** from the tray and restart. The Downloads page confirms when the setting is active.
+Click **Save**, choose **Shutdown** and restart. The Downloads page confirms when the setting is active.
 
-**Waiting for tunnel** means the client is still building a route with the selected number of hops.
+**Finding exits** means no BitTorrent exit is known. **Building tunnel** means an exit is known and the route is pending.
+The exit counter shows candidates, not a guarantee of connectivity.
+The client keeps up to 12 recent public contact addresses in `Data` for six hours and checks them again on startup.
 The client keeps looking for a BitTorrent exit. It never switches the task to a direct connection.
 A working route still needs reachable peers. After packet loss, the client can use a smaller receive window on the next connection to that peer.
 
@@ -40,12 +43,22 @@ Tunnels can reduce throughput and cannot guarantee anonymity for all traffic.
 
 Select a transfer and open **Files** to rename files or change their priority.
 Close the player before changing file selection. For browser playback of unsupported formats,
-put a trusted Windows build of FFmpeg with libx264 and AAC support in `tools/ffmpeg.exe`.
+put a trusted FFmpeg build with libx264 and AAC support in `tools/ffmpeg.exe` on Windows or `tools/ffmpeg` on Linux.
 Conversion requires a completed file and does not support seeking. FFmpeg is optional and is not included.
 
 ## Maintenance
 
-Quit the app and run `Maintenance.cmd` from the extracted folder. The menu uses Windows PowerShell.
+Quit the app first. On Linux, run these commands from the extracted folder.
+
+| Command | Action |
+| --- | --- |
+| `./Maintenance.sh check` | Check for updates |
+| `./Maintenance.sh update` | Verify the new archive and update in a separate folder |
+| `./Maintenance.sh backup` | Copy the app, profile and local downloads, excluding `Temp` |
+| `./Maintenance.sh restore "/path/to/backup"` | Restore a Linux backup into a new folder |
+| `./Maintenance.sh clean` | Clear temporary files |
+
+On Windows, run `Maintenance.cmd` from the extracted folder. The menu uses Windows PowerShell.
 If scripts are disabled, use the manual update steps below.
 
 * **Check** queries GitHub. **Update** checks the ZIP against GitHub's SHA-256 digest and
@@ -59,16 +72,19 @@ If scripts are disabled, use the manual update steps below.
 
 ## Move or update manually
 
-Move the entire folder while Tribler is closed. Paths inside it follow the new drive letter.
+Move the entire folder while Tribler is closed. Paths inside it follow the new location on the same operating system.
 External destinations must remain available at their original locations.
 
-For updates from a previous portable build, back up the entire closed folder, then extract the [new ZIP](https://github.com/Nexusov/Tribler-Portable/releases) separately.
+For updates from a previous portable build, back up the entire closed folder, then extract the [new archive](https://github.com/Nexusov/Tribler-Portable/releases) separately.
 Copy `Data`, `Downloads` and any custom download folders into the new directory, preserving their layout.
 Start only one copy of a profile at a time. To roll back, quit and restore the original backup.
 
 ## Build from source
 
-Skip this section if you downloaded the Windows ZIP. To build the `portable` branch, use Windows x64,
+For Linux, follow the [Linux workflow](../../.github/workflows/linux.yml) on Ubuntu 22.04.
+It builds the patched Rust wheel and web interface, then packages the client with cx_Freeze.
+
+For Windows, use Windows x64,
 CPython 3.12 x64, Node.js 22, Git, PowerShell 7 and 7-Zip with NSIS support. For the tunnel module, install
 stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and Perl. Download
 [Tribler_8.4.3_x64.exe](https://github.com/Tribler/tribler/releases/tag/v8.4.3) to the root of your
