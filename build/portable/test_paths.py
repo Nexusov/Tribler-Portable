@@ -60,7 +60,6 @@ class PortablePathsTest(unittest.TestCase):
         settings.write()
         settings = self.load()
         self.assertEqual(settings.get("libtorrent/download_defaults/saveas"), str(self.root / "Файлы"))
-
         self.assertEqual(settings.get("libtorrent/download_defaults/completed_dir"), external)
         self.assertEqual(settings.get("libtorrent/download_defaults/torrent_folder"), "")
         self.assertEqual(settings.get("libtorrent/download_defaults/trackers_file"),

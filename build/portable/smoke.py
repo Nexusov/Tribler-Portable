@@ -94,7 +94,9 @@ def running(root: Path):
 
 def smoke(archive: Path) -> None:
     with tempfile.TemporaryDirectory() as work:
-        root = Path(work) / "Tribler Portable"
+        # Windows runners may expose TEMP via a DOS short name such as RUNNER~1.
+        base = Path(work).resolve()
+        root = base / "Tribler Portable"
         with ZipFile(archive) as package:
             package.extractall(work)
         for directory in ("Data", "Downloads", "Temp"):
@@ -105,12 +107,12 @@ def smoke(archive: Path) -> None:
             first.add_fixture()
             first.verify_download()
         identity = (root / "Data/ec_multichain.pem").read_bytes()
-        moved = root.rename(Path(work) / "Перенос 100%")
+        moved = root.rename(base / "Перенос 100%")
         with running(moved) as second:
             assert (moved / "Data/ec_multichain.pem").read_bytes() == identity
             second.verify_download()
         assert not root.exists()
-        print("Installed ZIP, second launch, shutdown, relocation and resume passed.")
+        print("Extracted ZIP, second launch, shutdown, relocation and resume passed.")
 
 
 if __name__ == "__main__":
