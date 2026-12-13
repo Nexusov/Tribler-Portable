@@ -247,14 +247,15 @@ class DownloadState:
 
     def get_eta(self) -> float:
         """
-        Returns the estimated time to finish of download.
-
-        :return: The time in ?, as ?.
+        Return the estimated seconds remaining for the selected files.
         """
-        ti = self.download.get_def().torrent_info
-        return (1.0 - self.get_progress()) * (float(ti.total_size() if ti else 0) /
-                                              max(0.000001, self.lt_status.download_rate)) \
-            if self.lt_status else 0.0
+        status = self.lt_status
+
+        if not status:
+            return 0.0
+
+        remaining_bytes = max(0, status.total_wanted - status.total_wanted_done)
+        return remaining_bytes / max(0.000001, status.download_rate)
 
     def get_num_seeds_peers(self) -> tuple[int, int]:
         """
