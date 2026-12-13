@@ -20,6 +20,8 @@ if TYPE_CHECKING:
 CONTACT_LIMIT = 12
 HISTORY_TTL = 6 * 60 * 60
 SEARCH_SECONDS = 60
+RETRY_PAUSE = 45
+RETRY_BURST = 15
 STEP_INTERVAL = 0.5
 PARALLEL_WALKS = 2
 RETRY_INTERVAL = 8
@@ -64,10 +66,11 @@ class ExitDiscovery:
             return
         now = int(time.time())
         for row in rows[-CONTACT_LIMIT:]:
-            if isinstance(row, list) and len(row) == 3:
-                seen, host, port = row
-                if isinstance(seen, int) and 0 <= now - seen < HISTORY_TTL and public_address(host, port):
-                    self.contacts[host, port] = seen
+            if not isinstance(row, list) or len(row) != 3:
+                continue
+            seen, host, port = row
+            if isinstance(seen, int) and 0 <= now - seen < HISTORY_TTL and public_address(host, port):
+                self.contacts[host, port] = seen
         if len(self.contacts) != len(rows):
             self._save()
 
@@ -104,7 +107,8 @@ class ExitDiscovery:
             if public_address(*address):
                 self.contacts.pop(address, None)
                 self.contacts[address] = now
-        self.contacts = dict([(a, t) for a, t in self.contacts.items() if now - t < HISTORY_TTL][-CONTACT_LIMIT:])
+        recent = list(self.contacts.items())[-CONTACT_LIMIT:]
+        self.contacts = {addr: seen for addr, seen in recent if now - seen < HISTORY_TTL}
         self._save()
 
     def set_waiting(self, waiting: bool) -> None:
@@ -115,7 +119,11 @@ class ExitDiscovery:
     def step(self) -> None:
         """Explore two independent sets of introductions, then fall back to the normal walk."""
         now = time.monotonic()
-        if now >= self.deadline or self.overlay.get_candidates(PEER_FLAG_EXIT_BT):
+        if now >= self.deadline:
+            if not self.waiting or now < self.deadline + RETRY_PAUSE:
+                return
+            self.deadline = now + RETRY_BURST
+        if self.overlay.get_candidates(PEER_FLAG_EXIT_BT):
             return
         self.recent = {addr: until for addr, until in self.recent.items() if until > now}
         peers = list(self.overlay.get_peers())

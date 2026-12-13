@@ -68,6 +68,22 @@ class TestExitDiscovery(unittest.TestCase):
         discovery.step()
         self.assertEqual(2, self.overlay.send_introduction_request.call_count)
 
+    def test_pending_download_retries_in_short_intervals(self) -> None:
+        self.overlay.get_peers.return_value = [self.relay]
+        self.overlay.get_walkable_addresses.return_value = []
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        with patch("time.monotonic", return_value=discovery.deadline + 1):
+            discovery.step()
+            self.overlay.send_introduction_request.assert_not_called()
+        with patch("time.monotonic", return_value=discovery.deadline + 60):
+            discovery.step()
+            self.overlay.send_introduction_request.assert_called_once_with(self.relay)
+        discovery.set_waiting(False)
+        with patch("time.monotonic", return_value=discovery.deadline + 60):
+            discovery.step()
+            self.overlay.send_introduction_request.assert_called_once()
+
     def test_idle_search_has_deadline_and_can_restart(self) -> None:
         self.overlay.get_peers.return_value = [self.relay]
         self.overlay.get_walkable_addresses.return_value = []
