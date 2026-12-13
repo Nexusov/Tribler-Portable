@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import time
 from io import BytesIO
 from typing import TYPE_CHECKING
 from unittest.mock import Mock, call
@@ -60,6 +61,7 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         Set up a fake dht provider.
         """
         exit_cache = Mock(read_bytes=self.fake_cache_file.getvalue, write_bytes=self.fake_cache_file.write)
+        exit_cache.stat.return_value.st_mtime = time.time()
         config = TriblerTunnelSettings(remove_tunnel_delay=0, max_circuits=1, socks_servers=[], notifier=Notifier(),
                                        exitnode_cache=exit_cache, download_manager=Mock(socks_listen_ports=[]))
         mock_ipv8 = MockIPv8("curve25519", MockTriblerTunnelCommunity, config)
@@ -97,6 +99,7 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         exit_node = self.create_node()
         exit_node.overlay.settings.peer_flags.add(PEER_FLAG_EXIT_BT)
         self.add_node_to_experiment(exit_node)
+        self.assertNotIn(PEER_FLAG_EXIT_BT, self.overlay(0).settings.peer_flags)
         self.overlay(0).candidates[exit_node.my_peer] = exit_node.overlay.settings.peer_flags
         self.assertGreaterEqual(len(self.nodes[0].overlay.get_candidates(PEER_FLAG_EXIT_BT)), 1)
 
@@ -279,6 +282,7 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         """Stop contacting a cached address once it has responded as an exit."""
         overlay = self.overlay(0)
         overlay.settings.exitnode_cache = Mock()
+        overlay.settings.exitnode_cache.stat.return_value.st_mtime = time.time()
         overlay.settings.exitnode_cache.read_bytes.return_value = bytes([ADDRESS_TYPE_IPV4]) + bytes(range(6))
         overlay.endpoint.send = Mock()
         overlay.restore_exitnodes_from_disk()
@@ -286,6 +290,15 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         overlay.candidates = {peer: {PEER_FLAG_EXIT_BT}}
         overlay.restore_exitnodes_from_disk()
         overlay.endpoint.send.assert_called_once()
+
+    def test_expired_snapshot_is_ignored(self) -> None:
+        """A contact saved by an older build must also expire."""
+        overlay = self.overlay(0)
+        overlay.settings.exitnode_cache.stat.return_value.st_mtime = 0
+        self.fake_cache_file.write(bytes([ADDRESS_TYPE_IPV4]) + bytes(range(6)))
+        overlay.endpoint.send = Mock()
+        overlay.restore_exitnodes_from_disk()
+        overlay.endpoint.send.assert_not_called()
 
     def test_no_exits_preserves_previous_cache(self) -> None:
         """A short run with no exits must not erase the next launch's bootstrap contacts."""

@@ -297,6 +297,7 @@ class TunnelComponent(BaseLauncher["TriblerTunnelCommunity"]):
 
         out = super().get_kwargs(session)
         out["exitnode_cache"] = Path(session.config.get_version_state_dir()) / "exitnode_cache.dat"
+        out["exit_history"] = out["exitnode_cache"].with_name("exit-history.json")
         out["notifier"] = session.notifier
         out["download_manager"] = session.download_manager
         out["min_circuits"] = session.config.get("tunnel_community/min_circuits")

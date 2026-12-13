@@ -245,10 +245,35 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         node.readd_bittorrent_peers()
         return download
 
+    def isolate_nodes(self) -> None:
+        """Remove the test harness's automatic introductions until the test supplies a route."""
+        for node in self.nodes:
+            for peer in node.overlay.get_peers():
+                node.network.remove_peer(peer)
+
+    async def test_first_exit_wakes_circuit_planner(self) -> None:
+        """A newly discovered exit must not wait for the ten-second planning timer."""
+        self.isolate_nodes()
+        manager = self.download_manager_downloader
+        config = await self.add_mock_download_config(manager, 2)
+        download = await manager.start_download(tdef=FakeTDef(info_hash=b"x" * 20), config=config)
+        await download.get_handle()
+        node = self.overlay(DOWNLOADER)
+        node.walk_to(self.nodes[RELAY].endpoint.wan_address)
+        await sleep(1.5)
+        self.assertEqual(0, node.count_circuits(hops=2))
+
+        node.walk_to(self.nodes[EXIT].endpoint.wan_address)
+        async with timeout(5):
+            while node.count_circuits(hops=2) < 2:
+                await sleep(0.05)
+        self.assertFalse(manager.has_session(0))
+
     async def test_no_direct_transfer_without_circuits(self) -> None:
         """
         The reachable seeder must remain unused until the tunnel can be built.
         """
+        self.isolate_nodes()
         infohash = await self.start_seeding()
         download = await self.start_anon_download(infohash)
         handle = await download.get_handle()

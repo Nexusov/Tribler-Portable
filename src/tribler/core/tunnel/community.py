@@ -14,12 +14,18 @@ from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, PEER_FLAG_EXIT_IPV8
 
 from tribler.core.components import DEFAULT_PEER_TARGET
 from tribler.core.libtorrent.download_manager.download_state import DownloadState, DownloadStatus
+from tribler.core.tunnel.exit_discovery import HISTORY_TTL, STEP_INTERVAL, ExitDiscovery
 
 if TYPE_CHECKING:
     from pathlib import Path
 
     from ipv8.messaging.interfaces.udp.endpoint import Address
-    from ipv8.messaging.payload import IntroductionResponsePayload, NewIntroductionResponsePayload
+    from ipv8.messaging.payload import (
+        IntroductionRequestPayload,
+        IntroductionResponsePayload,
+        NewIntroductionRequestPayload,
+        NewIntroductionResponsePayload,
+    )
     from ipv8.messaging.payload_headers import GlobalTimeDistributionPayload
     from ipv8.peer import Peer
 
@@ -42,6 +48,7 @@ class TriblerTunnelSettings(TunnelSettings):
     """
 
     exitnode_cache: Path | None = None
+    exit_history: Path | None = None
     notifier: Notifier
     download_manager: DownloadManager
     exitnode_enabled: bool = False
@@ -64,6 +71,8 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
         """
         super().__init__(settings)
 
+        # IPv8 declares the default flag set on the settings class.
+        self.settings.peer_flags = set(settings.peer_flags)
         if settings.exitnode_enabled:
             self.settings.peer_flags |= {PEER_FLAG_EXIT_BT, PEER_FLAG_EXIT_IPV8, PEER_FLAG_EXIT_HTTP}
 
@@ -73,6 +82,8 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
         self.download_states: dict[bytes, DownloadStatus] = {}
         self.last_forced_announce: dict[bytes, float] = {}
         self.exit_walk = RandomWalk(self, target_interval=1)
+        self.discovery = ExitDiscovery(self, settings.exit_history)
+        self.register_task("Explore independent tunnel introductions", self.discovery.step, interval=STEP_INTERVAL)
         self.network.add_peer_observer(self)
         self._loop = asyncio.get_running_loop()
 
@@ -117,6 +128,7 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
         self.logger.info("Circuit %d state changed to %s", circuit_id, state)
         if state == "Ready":
             self.readd_bittorrent_peers()
+            self.discovery.remember(circuit_id)
         elif state == "Closing" and self.engine and self.settings.download_manager:
             affected_peers = set(self.engine.get_peers_for_circuit(circuit_id))
             if affected_peers:
@@ -155,19 +167,19 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
         Send introduction requests to peers stored in the file self.settings.exitnode_cache.
         """
         cache = self.settings.exitnode_cache
-        if cache is None or not cache.is_file():
+        if cache is None:
             return
         exit_nodes = Network()
         try:
-            exit_nodes.load_snapshot(cache.read_bytes())
+            if cache.is_file() and time.time() - cache.stat().st_mtime < HISTORY_TTL:
+                exit_nodes.load_snapshot(cache.read_bytes())
         except OSError as exc:
             self.logger.warning("Could not read the exit cache: %s", exc)
-            return
 
         known = {peer.address for peer in self.get_candidates(PEER_FLAG_EXIT_BT)}
-        for exit_node in exit_nodes.get_walkable_addresses():
-            if exit_node not in known:
-                self.endpoint.send(exit_node, self.create_introduction_request(exit_node))
+        contacts = set(exit_nodes.get_walkable_addresses()).union(self.discovery.contacts)
+        for address in contacts - known:
+            self.walk_to(address)
 
     def readd_bittorrent_peers(self) -> None:
         """
@@ -250,6 +262,7 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
             del self.last_forced_announce[inactive]
 
         # A ready circuit can still be unusable if its exit cannot reach the swarm.
+        self.discovery.set_waiting(not all(ready.values()))
         need_alternative = waiting_for_peers and len(self.get_candidates(PEER_FLAG_EXIT_BT)) < MIN_EXIT_CANDIDATES
         if (not all(ready.values()) or need_alternative) and len(self.get_peers()) >= DEFAULT_PEER_TARGET:
             self.exit_walk.take_step()
@@ -327,6 +340,18 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
                 return download
         return None
 
+    def _publish_candidate(self, peer: Peer) -> None:
+        """Wake the planner as soon as the exit and the first relays are available."""
+        if not self.engine or not self.get_candidates(PEER_FLAG_EXIT_BT):
+            return
+        if PEER_FLAG_EXIT_BT in self.candidates[peer] or len(self.get_peers()) <= DEFAULT_PEER_TARGET:
+            self.engine.set_peers(self.candidates)
+
+    def introduction_request_callback(self, peer: Peer, dist: GlobalTimeDistributionPayload,
+                                      payload: IntroductionRequestPayload | NewIntroductionRequestPayload) -> None:
+        super().introduction_request_callback(peer, dist, payload)
+        self._publish_candidate(peer)
+
     def introduction_response_callback(self, peer: Peer, dist: GlobalTimeDistributionPayload,
                                        payload: IntroductionResponsePayload | NewIntroductionResponsePayload) -> None:
         """
@@ -338,7 +363,8 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
             addr = (payload.wan_introduction_address[0], payload.lan_introduction_address[1])
             self.network.discover_address(peer, addr, self.community_id, payload.intro_supports_new_style)
 
-        return super().introduction_response_callback(peer, dist, payload)
+        super().introduction_response_callback(peer, dist, payload)
+        self._publish_candidate(peer)
 
     def create_introduction_point(self, info_hash: bytes) -> None:
         """
