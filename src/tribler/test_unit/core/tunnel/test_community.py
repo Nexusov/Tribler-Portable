@@ -4,8 +4,7 @@ from io import BytesIO
 from typing import TYPE_CHECKING
 from unittest.mock import Mock, call
 
-from ipv8.community import Community
-from ipv8.messaging.serialization import ADDRESS_TYPE_IPV4
+from ipv8.messaging.serialization import ADDRESS_TYPE_IPV4, default_serializer
 from ipv8.peer import Peer
 from ipv8.test.base import TestBase
 from ipv8.test.mocking.ipv8 import MockIPv8
@@ -19,8 +18,6 @@ from tribler.core.tunnel.community import TriblerTunnelCommunity, TriblerTunnelS
 if TYPE_CHECKING:
     from ipv8.community import CommunitySettings
 
-    from tribler.core.libtorrent.download_manager.download import Download
-
 
 class MockTriblerTunnelCommunity(TriblerTunnelCommunity):
     """
@@ -31,19 +28,14 @@ class MockTriblerTunnelCommunity(TriblerTunnelCommunity):
         """
         Create a new MockTriblerTunnelCommunity.
         """
-        self.bittorrent_peers: dict[Download, set[tuple[str, int]]] = {}
-        self.download_states: dict[bytes, DownloadStatus] = {}
-        self.last_forced_announce: dict[bytes, float] = {}
+        super().__init__(settings)
         self.exit_walk = Mock()
-        self.candidates = {}
-        self.settings = settings
         self.engine = Mock(
             get_peers_for_circuit=Mock(return_value=[]),
             count_circuits=Mock(return_value=0),
             has_intro_point=Mock(return_value=False),
             set_e2e_callback=Mock(return_value=None),
         )
-        Community.__init__(self, settings)
 
 
 class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
@@ -127,11 +119,35 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         """
         mock_torrent = Mock(add_peer=Mock(return_value=succeed(None)),
                             tdef=Mock(infohash=b"a" * 20))
-        self.overlay(0).bittorrent_peers = {mock_torrent: [None]}
+        mock_torrent.config.get_hops.return_value = 2
+        overlay = self.overlay(0)
+        peer = ("192.0.2.3", 1234)
+        overlay.bittorrent_peers = {mock_torrent: {peer}}
+        overlay.engine.count_circuits.side_effect = lambda hops: int(hops == 1)
+        overlay.on_circuit_state_changed(1, "Ready")
+        mock_torrent.add_peer.assert_not_called()
 
-        self.overlay(0).readd_bittorrent_peers()
+        overlay.engine.count_circuits.side_effect = lambda hops: int(hops == 2)
+        overlay.on_circuit_state_changed(2, "Ready")
+        mock_torrent.add_peer.assert_called_once_with(peer)
 
         self.assertNotIn(mock_torrent, self.overlay(0).bittorrent_peers)
+
+    async def test_rediscovered_exit_uses_current_address(self) -> None:
+        """A rejoining exit may have the same key but a different UDP port."""
+        overlay = self.overlay(0)
+        old = Peer(b"LibNaCLPK:" + b"\x00" * 64, ("192.0.2.1", 1029))
+        new = Peer(old.public_key, ("192.0.2.1", 1030))
+        overlay.network.add_verified_peer(old)
+        overlay.candidates[old] = [PEER_FLAG_EXIT_BT]
+        overlay.network.remove_peer(old)
+        overlay.network.add_verified_peer(new)
+        overlay.candidates[new] = [PEER_FLAG_EXIT_BT]
+        await overlay.set_tunnel_peers()
+        candidates, = overlay.engine.set_peers.call_args.args
+        self.assertEqual([peer.address for peer in candidates], [new.address])
+        overlay.cache_exitnodes_to_disk()
+        self.assertEqual(self.fake_cache_file.getvalue(), default_serializer.pack("address", new.address))
 
     def test_recover_after_missing_exit(self) -> None:
         """Resume discovery only while waiting and retry a failed announce once on recovery."""
@@ -149,11 +165,18 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         overlay.exit_walk.take_step.assert_called_once()
         download.retry_failed_trackers.assert_not_called()
         overlay.engine.count_circuits.return_value = 1
+        overlay.candidates = {Peer(b"LibNaCLPK:" + b"\x00" * 64): [PEER_FLAG_EXIT_BT]}
         overlay.monitor_downloads([state])
+        self.assertEqual(overlay.exit_walk.take_step.call_count, 2)
+        state.lt_status.num_peers = 1
+        overlay.monitor_downloads([state])
+        self.assertEqual(overlay.exit_walk.take_step.call_count, 2)
+        state.lt_status.num_peers = 0
+        overlay.candidates[Peer(b"LibNaCLPK:" + b"\x01" * 64)] = [PEER_FLAG_EXIT_BT]
         overlay.last_forced_announce[b"x" * 20] -= 61
         overlay.monitor_downloads([state])
         self.assertEqual(download.force_dht_announce.call_count, 2)
-        overlay.exit_walk.take_step.assert_called_once()
+        self.assertEqual(overlay.exit_walk.take_step.call_count, 2)
         download.retry_failed_trackers.assert_called_once()
         overlay.monitor_downloads([])
         self.assertFalse(overlay.last_forced_announce)

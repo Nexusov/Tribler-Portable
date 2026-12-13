@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 import ipv8_rust_tunnels
 from ipv8.messaging.anonymization.community import TunnelCommunity, TunnelSettings
 from ipv8.peerdiscovery.discovery import RandomWalk
-from ipv8.peerdiscovery.network import Network
+from ipv8.peerdiscovery.network import Network, PeerObserver
 from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, PEER_FLAG_EXIT_IPV8
 
 from tribler.core.components import DEFAULT_PEER_TARGET
@@ -33,6 +33,7 @@ PEER_FLAG_EXIT_BACKUP = 16384
 MAX_HTTP_PACKET_SIZE = 1400
 ANNOUNCE_INTERVAL = 60
 EXIT_CACHE_DELAYS = (0.5, 5, 20)
+MIN_EXIT_CANDIDATES = 2
 
 
 class TriblerTunnelSettings(TunnelSettings):
@@ -48,7 +49,7 @@ class TriblerTunnelSettings(TunnelSettings):
     max_intro_points: int = 10
 
 
-class TriblerTunnelCommunity(TunnelCommunity):
+class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
     """
     This community is built upon the anonymous messaging layer in IPv8.
     It adds support for libtorrent anonymous downloads.
@@ -72,6 +73,7 @@ class TriblerTunnelCommunity(TunnelCommunity):
         self.download_states: dict[bytes, DownloadStatus] = {}
         self.last_forced_announce: dict[bytes, float] = {}
         self.exit_walk = RandomWalk(self, target_interval=1)
+        self.network.add_peer_observer(self)
         self._loop = asyncio.get_running_loop()
 
         if settings.exitnode_cache is not None:
@@ -81,6 +83,13 @@ class TriblerTunnelCommunity(TunnelCommunity):
 
         self.register_task("Poll download manager for new or changed downloads", self._poll_download_manager,
                            interval=1.0)
+
+    def on_peer_added(self, peer: Peer) -> None:
+        """Wait for an introduction advertising the peer's tunnel flags."""
+
+    def on_peer_removed(self, peer: Peer) -> None:
+        """Drop the old address before a peer with the same public key returns."""
+        self.candidates.pop(peer, None)
 
     def on_endpoint_open(self) -> None:
         """
@@ -165,6 +174,12 @@ class TriblerTunnelCommunity(TunnelCommunity):
         Add the special IPs that belong to circuits to a download.
         """
         for torrent, peers in list(self.bittorrent_peers.items()):
+            hops = torrent.config.get_hops()
+            if hops <= 0 or not torrent.handle or not torrent.handle.is_valid():
+                del self.bittorrent_peers[torrent]
+                continue
+            if not self.count_circuits(hops=hops):
+                continue
             infohash = hexlify(torrent.tdef.infohash)
             for peer in peers:
                 self.logger.info("Re-adding peer %s to torrent %s", peer, infohash)
@@ -180,14 +195,8 @@ class TriblerTunnelCommunity(TunnelCommunity):
 
         peers = peers.intersection({pi.ip for pi in download.handle.get_peer_info()})
         if peers:
-            if download not in self.bittorrent_peers:
-                self.bittorrent_peers[download] = peers
-            else:
-                self.bittorrent_peers[download] = peers | self.bittorrent_peers[download]
-
-            # If there are active circuits, add peers immediately. Otherwise postpone.
-            if self.count_circuits():
-                self.readd_bittorrent_peers()
+            self.bittorrent_peers.setdefault(download, set()).update(peers)
+            self.readd_bittorrent_peers()
 
     def monitor_downloads(self, dslist: list[DownloadState]) -> None:
         """
@@ -198,6 +207,7 @@ class TriblerTunnelCommunity(TunnelCommunity):
         hops = {}
         ready: dict[int, bool] = {}
         active_hashes: set[bytes] = set()
+        waiting_for_peers = False
         now = time.monotonic()
 
         for ds in dslist:
@@ -223,6 +233,8 @@ class TriblerTunnelCommunity(TunnelCommunity):
             active_hashes.add(real_info_hash)
             if ds.lt_status and ds.lt_status.num_peers:
                 continue
+            if status != DownloadStatus.SEEDING:
+                waiting_for_peers = True
 
             # libtorrent may have tried to announce before the first circuit was ready.
             last = self.last_forced_announce.get(real_info_hash)
@@ -237,8 +249,9 @@ class TriblerTunnelCommunity(TunnelCommunity):
         for inactive in self.last_forced_announce.keys() - active_hashes:
             del self.last_forced_announce[inactive]
 
-        # IPv8's normal walk stops at its peer target, even if all peers are relays.
-        if not all(ready.values()) and len(self.get_peers()) >= DEFAULT_PEER_TARGET:
+        # A ready circuit can still be unusable if its exit cannot reach the swarm.
+        need_alternative = waiting_for_peers and len(self.get_candidates(PEER_FLAG_EXIT_BT)) < MIN_EXIT_CANDIDATES
+        if (not all(ready.values()) or need_alternative) and len(self.get_peers()) >= DEFAULT_PEER_TARGET:
             self.exit_walk.take_step()
 
         self.monitor_hidden_swarms(new_states, hops)
@@ -354,6 +367,7 @@ class TriblerTunnelCommunity(TunnelCommunity):
         """
         Cache known exit nodes.
         """
+        self.network.remove_peer_observer(self)
         if self.settings.exitnode_cache is not None:
             self.cache_exitnodes_to_disk()
 

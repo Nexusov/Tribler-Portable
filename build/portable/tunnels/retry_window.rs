@@ -34,7 +34,12 @@ impl<A: Eq + Hash + Clone> RetryWindows<A> {
         }
 
         // Track only peers reporting gaps. Never retain socket addresses on disk.
-        if packet[0] == STATE && packet[1] == SELECTIVE_ACK && packet.len() >= 26 && packet[21] == 4 {
+        let selective_ack = packet[0] == STATE
+            && packet[1] == SELECTIVE_ACK
+            && packet.len() >= 23
+            && packet[21] > 0
+            && usize::from(packet[21]) <= packet.len() - 22;
+        if selective_ack {
             if self.0.len() >= MAX_PEERS && !self.0.contains_key(peer) {
                 self.0.retain(|_, p| p.gap.is_some_and(|(_, t)| t.elapsed() < RETRY_TTL));
                 if self.0.len() >= MAX_PEERS {
@@ -45,7 +50,9 @@ impl<A: Eq + Hash + Clone> RetryWindows<A> {
             self.0.entry(peer.clone()).or_default().gap = Some((ack, Instant::now()));
         }
 
-        let Some(path) = self.0.get_mut(peer) else { return };
+        let Some(path) = self.0.get_mut(peer) else {
+            return;
+        };
         if packet[0] == SYN {
             path.limited = path.gap.is_some_and(|(_, t)| t.elapsed() < RETRY_TTL);
             if !path.limited {
@@ -80,6 +87,23 @@ mod tests {
         data[19] = ack;
         data[21] = 4;
         data
+    }
+
+    #[test]
+    fn accept_variable_ack_masks_but_ignore_truncated_ones() {
+        for size in [1u8, 2, 3, 4, 5, 6, 12] {
+            let mut paths = RetryWindows::new();
+            let mut sack = packet(STATE, SELECTIVE_ACK, 1).to_vec();
+            sack[21] = size;
+            sack.resize(22 + usize::from(size), 1);
+            paths.observe(&1, &mut sack);
+            paths.observe(&2, &mut sack[..22]);
+            let mut syn = packet(SYN, 0, 0);
+            paths.observe(&2, &mut syn);
+            assert_eq!(syn, packet(SYN, 0, 0));
+            paths.observe(&1, &mut syn);
+            assert_eq!(syn[12..16], RETRY_WINDOW.to_be_bytes());
+        }
     }
 
     #[test]

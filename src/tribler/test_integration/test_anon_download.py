@@ -238,7 +238,11 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         download = await self.download_manager_downloader.start_download(tdef=FakeTDef(info_hash=infohash),
                                                                          config=config)
 
-        self.overlay(DOWNLOADER).bittorrent_peers[download] = {("127.0.0.1", await self.seeder_port())}
+        await download.get_handle()
+        node = self.overlay(DOWNLOADER)
+        node.bittorrent_peers[download] = {("127.0.0.1", await self.seeder_port())}
+        # The circuit can be ready before libtorrent returns the seeder port.
+        node.readd_bittorrent_peers()
         return download
 
     async def test_no_direct_transfer_without_circuits(self) -> None:
