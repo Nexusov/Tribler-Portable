@@ -1,17 +1,19 @@
-Tribler Portable for Windows x64
-================================
+Tribler Portable
+================
 
-`Download the portable ZIP <https://github.com/Nexusov/tribler/releases/latest>`_ ·
+`Download the portable ZIP <https://github.com/Nexusov/Tribler-Portable/releases/latest>`_ ·
 `Setup and build instructions <build/portable/README.md>`_ ·
 `Upstream Tribler <https://github.com/Tribler/tribler>`_
 
-This community fork packages Tribler 8.4.3 with a movable profile, relative
-download checkpoints, and fixes for Windows UI loading, tracker events and
-partial download estimates. Extract the entire ZIP into a writable folder
-and run **Tribler.exe**. Use **Quit** in the notification area before moving it.
+Tribler Portable is an unofficial build of Tribler 8.4.3 for Windows x64.
+It includes a movable profile, relative download checkpoints and fixes for
+Windows UI loading, tracker events and partial download estimates.
+Extract the entire ZIP into a writable folder and run **Tribler.exe**.
+Use **Quit** in the notification area before moving it.
 Keep your initialized Data folder private.
 
-Распакуйте ZIP в доступную для записи папку и запустите **Tribler.exe**.
+Для запуска Tribler Portable распакуйте ZIP в доступную для записи папку
+и запустите **Tribler.exe**.
 Настройки и ключи хранятся в **Data**, загрузки по умолчанию в **Downloads**.
 Перед переносом завершите работу через **Quit** в трее.
 
@@ -28,7 +30,7 @@ Original project documentation
 
 .. raw:: html
 
-   <p align="center">👉 <a href="https://github.com/Tribler/tribler/releases/latest">Download the Latest Release </a> 👈</p>
+   <p align="center">👉 <a href="https://github.com/Tribler/tribler/releases/latest">Download the original Tribler release </a> 👈</p>
 
 |
 

@@ -1,6 +1,6 @@
 # Tribler Portable for Windows x64
 
-Unofficial community build based on Tribler 8.4.3. Extract the entire ZIP into a writable folder.
+Tribler Portable is an unofficial build of Tribler 8.4.3. Extract the entire ZIP into a writable folder.
 Start `Tribler.exe` and use the system tray Quit command before moving the folder or disconnecting the drive.
 Closing the browser tab leaves Tribler running. Keep `portable.ini` next to the executable.
 
@@ -13,7 +13,7 @@ The Web UI uses 127.0.0.2 with a dynamically allocated port. A normal installati
 127.0.0.1 at the same time. Run one portable profile per browser profile. Windows may prompt
 about network access. This package does not register file associations or change startup settings.
 You can open a torrent by dropping it onto Tribler.exe. The application version shown in the UI is the
-upstream base version. Download updates manually from [Releases](https://github.com/Nexusov/tribler/releases).
+upstream base version. Download updates manually from [Releases](https://github.com/Nexusov/Tribler-Portable/releases).
 
 ## Запуск и обновление
 
@@ -43,5 +43,5 @@ It recompiles the listed Python modules and the entry point, replaces the UI she
 against the packaged modules. The smoke test starts a disposable instance with networking enabled,
 checks a private local torrent, then moves the profile and verifies the resumed download.
 
-[Source](https://github.com/Nexusov/tribler/tree/portable) · [Upstream source](https://github.com/Tribler/tribler/tree/v8.4.3).
+[Source](https://github.com/Nexusov/Tribler-Portable/tree/portable) · [Upstream source](https://github.com/Tribler/tribler/tree/v8.4.3).
 Tribler is distributed under GPLv3. See LICENSE.txt and the bundled runtime notices.
