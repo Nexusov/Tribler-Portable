@@ -8,6 +8,7 @@ Push-Location $source
 try {
     if ((git rev-parse HEAD) -ne $commit) { throw 'Unexpected tunnel source revision' }
     git apply --ignore-space-change "$PSScriptRoot/exit-routing.patch"
+    git apply --ignore-space-change "$PSScriptRoot/identity.patch"
     foreach ($file in 'Cargo.toml', 'pyproject.toml') {
         $text = (Get-Content $file -Raw).Replace('version = "0.1.0"', 'version = "0.1.76+portable.1"')
         Set-Content $file $text -Encoding utf8NoBOM

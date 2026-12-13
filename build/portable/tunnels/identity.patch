@@ -1,0 +1,50 @@
+diff --git a/src/community/socks5.rs b/src/community/socks5.rs
+index 99cd8af..2a2d9ec 100644
+--- a/src/community/socks5.rs
++++ b/src/community/socks5.rs
+@@ -26,6 +26,30 @@ use crate::request_cache::RequestCache;
+ use crate::transport::buffer::Buffer;
+ use crate::util;
+ 
++// Existing exits validate tracker bodies as bencode before forwarding them.
++fn tracker_request_bytes(request: &[u8]) -> Vec<u8> {
++    let mut headers = [httparse::EMPTY_HEADER; 64];
++    let mut parsed = httparse::Request::new(&mut headers);
++    let Ok(httparse::Status::Complete(end)) = parsed.parse(request) else {
++        return request.to_vec();
++    };
++    if parsed.method != Some("GET") {
++        return request.to_vec();
++    }
++
++    let mut result = Vec::with_capacity(request.len());
++    let name = b"Accept-Encoding:";
++    for line in request[..end].split_inclusive(|byte| *byte == b'\n') {
++        if line.get(..name.len()).is_some_and(|prefix| prefix.eq_ignore_ascii_case(name)) {
++            result.extend_from_slice(b"Accept-Encoding: identity\r\n");
++        } else {
++            result.extend_from_slice(line);
++        }
++    }
++    result.extend_from_slice(&request[end..]);
++    result
++}
++
+ #[derive(Clone)]
+ pub struct Socks5Server {
+     pub rt: RoutingTable,
+@@ -207,11 +231,13 @@ impl Socks5Server {
+ 
+         // Create and send the request.
+         let identifier: u32 = rand::rng().random();
++        let request = tracker_request_bytes(http_request);
++        let data_len = u16::try_from(request.len()).map_err(|_| "HTTP request too large".to_owned())?;
+         let payload = HTTPRequestPayload {
+             circuit_id: cid,
+             identifier,
+             target: destination.clone(),
+-            request: VarLenH { data_len: http_request.len() as u16, data: http_request.to_vec() },
++            request: VarLenH { data_len, data: request },
+         };
+ 
+         match self.rt.send_cell(&payload, None).await {
