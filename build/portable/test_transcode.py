@@ -1,4 +1,5 @@
 """Tests for optional playback without bundling or downloading FFmpeg."""
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ class VideoTests(unittest.IsolatedAsyncioTestCase):
         self.file = self.root / "Downloads/clip.mkv"
         self.file.parent.mkdir()
         self.file.write_bytes(b"test")
-        self.ffmpeg = self.root / "tools/ffmpeg.exe"
+        self.ffmpeg = self.root / ("tools/ffmpeg" if sys.platform == "linux" else "tools/ffmpeg.exe")
         self.ffmpeg.parent.mkdir()
         self.download = Mock()
         self.download.config.get_dest_dir.return_value = self.file.parent

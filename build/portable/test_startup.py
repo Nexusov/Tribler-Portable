@@ -1,6 +1,7 @@
 """Verify that the first browser request waits on the actual portable API socket."""
 import asyncio
 import socket
+import sys
 import unittest
 from copy import deepcopy
 from importlib.util import find_spec
@@ -60,16 +61,23 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
         self.open.side_effect = navigate
         await run.main(self.root)
         self.open.assert_called_once()
-        self.tray.assert_called_once_with(self.session, self.config, open_ui=False)
+        if sys.platform == "linux":
+            self.tray.assert_not_called()
+        else:
+            self.tray.assert_called_once_with(self.session, self.config, open_ui=False)
         self.assertEqual(client.getpeername()[1], self.manager.get_api_port())
         response = await asyncio.to_thread(client.recv, 1024)
         self.assertTrue(response.startswith(b"HTTP/1.1 401"), response[:40])
 
-    async def test_minimized_start_skips_browser(self) -> None:
+    async def test_minimized_start_keeps_controls_accessible(self) -> None:
         self.config.set("start_minimized", True)
         await run.main(self.root)
-        self.open.assert_not_called()
-        self.tray.assert_called_once()
+        if sys.platform == "linux":
+            self.open.assert_called_once()
+            self.tray.assert_not_called()
+        else:
+            self.open.assert_not_called()
+            self.tray.assert_called_once()
 
     async def test_server_skips_browser_and_tray(self) -> None:
         self.args["server"] = True
