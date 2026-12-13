@@ -1,0 +1,80 @@
+diff --git a/src/community/handlers.rs b/src/community/handlers.rs
+index c2e2cb0..f1365bd 100644
+--- a/src/community/handlers.rs
++++ b/src/community/handlers.rs
+@@ -8,7 +8,7 @@ use rand::seq::IndexedRandom;
+ use rand::Rng;
+ use tokio::time::timeout;
+ 
+-use crate::community::routing::circuit::{Circuit, CircuitState, Hop, Hops};
++use crate::community::routing::circuit::{Circuit, CircuitState, CircuitType, Hop, Hops};
+ use crate::community::routing::exit::ExitSocket;
+ use crate::community::routing::peer::PeerFlag;
+ use crate::community::routing::relay::Relay;
+@@ -390,15 +390,17 @@ impl TunnelCommunity {
+ 
+             // No eligible candidates found, so we pick one ourselves.
+             if extend_hop_public_bin.is_empty() {
+-                let mut choices = self
+-                    .peer_cache
+-                    .peers(&std::collections::HashSet::from([PeerFlag::ExitBt, PeerFlag::Relay]));
++                let mut choices = if !become_exit && circuit.circuit_type == CircuitType::Data {
++                    self.peer_cache.peers(&HashSet::from([PeerFlag::Relay]))
++                } else {
++                    self.peer_cache.peers(&HashSet::from([PeerFlag::ExitBt, PeerFlag::Relay]))
++                };
+                 choices.retain(|p| !exclude.contains(&p.public_key.key_to_bin().unwrap_or_default()));
+ 
+                 if let Some(chosen_peer) = choices.choose(&mut rand::rng()) {
+                     extend_hop_public_bin = chosen_peer.public_key.key_to_bin().unwrap_or_default();
+                     extend_hop_addr = chosen_peer.address;
+-                    info!("No candidates to extend to, trying exit node {:?} instead", extend_hop_addr);
++                    info!("No candidates to extend to, trying cached node {:?} instead", extend_hop_addr);
+                 }
+             }
+         }
+@@ -411,8 +413,16 @@ impl TunnelCommunity {
+             let dh_secret = PrivateKey::generate("curve25519")?;
+             let dh_first_part = dh_secret.get_crypt_pk()?;
+ 
+-            let mut hop =
+-                Hop::new(Peer { address: extend_hop_addr, public_key, private_key: None }, HashSet::new());
++            // HTTP tracker requests depend on the verified last hop's advertised capabilities.
++            let flags = self
++                .peer_cache
++                .get_by_public_key_bin(&extend_hop_public_bin)
++                .map(|node| node.metadata)
++                .unwrap_or_default();
++            if become_exit && circuit.circuit_type == CircuitType::Data && !flags.contains(&PeerFlag::ExitBt) {
++                return Err("BitTorrent exit no longer available".to_owned());
++            }
++            let mut hop = Hop::new(Peer { address: extend_hop_addr, public_key, private_key: None }, flags);
+             hop.dh_secret = Some(dh_secret);
+ 
+             circuit.hops.store(std::sync::Arc::new(Hops {
+diff --git a/src/community/tasks.rs b/src/community/tasks.rs
+index 508122e..5b4b849 100644
+--- a/src/community/tasks.rs
++++ b/src/community/tasks.rs
+@@ -128,6 +128,9 @@ impl TunnelCommunity {
+         } else {
+             self.select_exit(ctype.clone(), flags.as_ref())
+         };
++        if ctype == CircuitType::Data && req_exit.is_none() {
++            return Err("no BitTorrent exit available".to_owned());
++        }
+         let mut first_hops = Vec::new();
+ 
+         if goal_hops == 1 {
+@@ -178,9 +181,8 @@ impl TunnelCommunity {
+             self.rt.settings.load().max_relay_early,
+         );
+         raw_circuit.infohash = infohash;
+-        if required_exit.is_some() {
+-            raw_circuit.required_exit = required_exit;
+-        }
++        // Keep the selected exit out of intermediate hops and route the last hop to it.
++        raw_circuit.required_exit = if ctype == CircuitType::Data { req_exit } else { required_exit };
+         let circuit = Arc::new(raw_circuit);
+         self.rt.insert_circuit(circuit_id, Arc::clone(&circuit));
+ 
