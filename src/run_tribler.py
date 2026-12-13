@@ -321,7 +321,8 @@ async def main(portable_root: Path | None = None) -> bool:
         torrent_uri = load_torrent_uri(parsed_args)
         headless = parsed_args["server"] or config.get("headless")
         prompt = bool(torrent_uri and config.get("libtorrent/ask_download_settings"))
-        open_ui = not headless and (prompt or not config.get("start_minimized"))
+        browser_only = portable_root is not None and sys.platform == "linux"
+        open_ui = not headless and (browser_only or prompt or not config.get("start_minimized"))
 
         if portable_root and open_ui:
             # The portable launcher holds the instance lock. Queue the first browser
@@ -364,7 +365,13 @@ async def main(portable_root: Path | None = None) -> bool:
         pending.replace(pending.with_name("ready"))
     else:
         server_url, _ = await session.find_api_server()
-    icon = None if headless else spawn_tray_icon(session, config, open_ui=open_ui and not portable_root)
+    if browser_only:
+        import signal
+
+        for signum in (signal.SIGINT, signal.SIGTERM):
+            asyncio.get_running_loop().add_signal_handler(signum, session.shutdown_event.set)
+
+    icon = None if headless or browser_only else spawn_tray_icon(session, config, open_ui=open_ui and not portable_root)
 
     if server_url and torrent_uri:
         # Don't block a "shutdown" event while waiting for a GUI that may never come.

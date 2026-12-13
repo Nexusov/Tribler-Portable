@@ -39,6 +39,8 @@ def get_wheel_build_options():
 def get_freeze_build_options():
     from cx_Freeze import setup as _setup, Executable
 
+    linux_portable = sys.platform == "linux" and os.getenv("TRIBLER_PORTABLE") == "1"
+
     # These packages will be included in the build
     sys.path.insert(0, 'src')
     sys.path.insert(0, 'pyipv8')
@@ -50,7 +52,10 @@ def get_freeze_build_options():
         "ssl",
     ]
 
-    if platform.system() == 'Linux':
+    if linux_portable:
+        sys.path.insert(0, "build/portable/linux")
+        included_packages.extend(["ipv8_rust_tunnels", "tribler.run", "maintenance"])
+    elif platform.system() == 'Linux':
         included_packages.append("gi")
 
     # These files will be included in the build
@@ -100,7 +105,7 @@ def get_freeze_build_options():
         _setup_options["build_exe"]["bin_includes"] = "libffi.so"
 
     app_name = "Tribler" if sys.platform != "linux" else "tribler"
-    app_script = "src/tribler/run.py"
+    app_script = "build/portable/entry.py" if linux_portable else "src/tribler/run.py"
     app_icon_path = "build/win/resources/tribler.ico" if sys.platform == "win32" else "build/mac/resources/tribler.icns"
     _setup_executables = [
         Executable(

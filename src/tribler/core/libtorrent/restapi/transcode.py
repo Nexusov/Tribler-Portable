@@ -1,8 +1,9 @@
-"""Optional local video playback for the Windows portable package."""
+"""Optional local video playback for the portable package."""
 from __future__ import annotations
 
 import asyncio
 import subprocess
+import sys
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 
@@ -45,7 +46,8 @@ class Transcoder:
 
     def __init__(self, root: Path) -> None:
         self.root = root.resolve()
-        self.ffmpeg = self.root / "tools/ffmpeg.exe"
+        executable = "ffmpeg" if sys.platform == "linux" else "ffmpeg.exe"
+        self.ffmpeg = self.root / "tools" / executable
         self.busy = asyncio.Lock()
 
     async def play(self, request: web.Request, download: Download, index: int) -> web.StreamResponse:

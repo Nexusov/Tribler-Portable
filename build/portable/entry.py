@@ -1,9 +1,8 @@
-"""Windows portable entry point for the frozen cx_Freeze application."""
+"""Portable entry point for the frozen cx_Freeze application."""
 from __future__ import annotations
 
 import asyncio
 import errno
-import msvcrt
 import os
 import sys
 import tempfile
@@ -11,7 +10,11 @@ import time
 import webbrowser
 from pathlib import Path
 
-import win32api
+if sys.platform == "win32":
+    import msvcrt
+    import win32api
+else:
+    import fcntl
 
 START_TIMEOUT = 60
 POLL_INTERVAL = 0.1
@@ -54,7 +57,12 @@ def forward(root: Path, ready: Path) -> None:
 def launch() -> None:
     root = Path(sys.executable).resolve().parent
     if not (root / "portable.ini").is_file():
-        raise FileNotFoundError("Extract the entire Tribler Portable ZIP before starting Tribler.exe.")
+        raise FileNotFoundError("Extract the entire Tribler Portable archive before starting the application.")
+
+    if sys.platform == "linux" and sys.argv[1:2] == ["--maintenance"]:
+        from maintenance import main as maintain
+
+        raise SystemExit(maintain(root, sys.argv[2:]))
 
     temp = root / "Temp"
     temp.mkdir(exist_ok=True)
@@ -63,13 +71,18 @@ def launch() -> None:
         os.environ[variable] = str(temp)
 
     ready = temp / "ready"
-    asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+    if sys.platform == "win32":
+        asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
+
     with (temp / "instance.lock").open("a+b") as lock:
         lock.seek(0)
         try:
-            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            if sys.platform == "win32":
+                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
         except OSError as error:
-            if error.errno != errno.EACCES:
+            if error.errno not in (errno.EACCES, errno.EAGAIN):
                 raise
             forward(root, ready)
             return
@@ -89,5 +102,7 @@ if __name__ == "__main__":
     try:
         launch()
     except Exception as error:
+        if sys.platform != "win32":
+            raise
         win32api.MessageBox(0, str(error), "Tribler Portable")
         sys.exit(1)

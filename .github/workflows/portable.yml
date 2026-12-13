@@ -1,4 +1,4 @@
-name: Windows portable
+name: Tribler Portable
 
 on:
   workflow_dispatch:
@@ -10,6 +10,9 @@ permissions:
   contents: read
 
 jobs:
+  linux:
+    uses: ./.github/workflows/linux.yml
+
   tunnels:
     uses: ./.github/workflows/tunnels.yml
 
@@ -63,7 +66,7 @@ jobs:
 
   release:
     if: github.repository == 'Nexusov/Tribler-Portable' && github.ref_type == 'tag'
-    needs: portable
+    needs: [portable, linux]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -75,11 +78,15 @@ jobs:
         with:
           name: Tribler-Portable-Windows-x64
           path: output
-      - name: Publish the tested archive
+      - uses: actions/download-artifact@v4
+        with:
+          name: Tribler-Portable-Linux-x86_64
+          path: output
+      - name: Publish both tested archives
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          (cd output && sha256sum --check *.zip.sha256)
+          (cd output && sha256sum --check *.zip.sha256 *.tar.gz.sha256)
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
-            --title "Tribler Portable ${GITHUB_REF_NAME#v} · Windows x64" \
-            --notes-file "build/portable/releases/$GITHUB_REF_NAME.md" output/*.zip output/*.zip.sha256
+            --title "Tribler Portable ${GITHUB_REF_NAME#v}" \
+            --notes-file "build/portable/releases/$GITHUB_REF_NAME.md" output/*.zip output/*.tar.gz output/*.sha256

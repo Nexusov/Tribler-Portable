@@ -1,0 +1,59 @@
+name: Linux portable
+
+on:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+          submodules: true
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - uses: actions/cache@v4
+        id: wheel
+        with:
+          path: output/wheels
+          key: linux-x86_64-cp312-${{ hashFiles('build/portable/tunnels/**') }}
+      - name: Compile the patched tunnel engine
+        if: steps.wheel.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: ./build/portable/tunnels/build.ps1
+      - name: Build Web UI
+        working-directory: src/tribler/ui
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts
+          npm run build
+      - name: Build the Linux archive
+        run: |
+          python -m pip install -r build/requirements.txt output/wheels/*.whl
+          python -B build/portable/linux/test_maintenance_linux.py
+          bash build/portable/linux/build.sh
+      - name: Test launch, relocation and resume offline on Ubuntu
+        run: |
+          sudo unshare --net bash -c 'ip link set lo up; exec sudo -u "$SUDO_USER" "$@"' \
+            bash "$(command -v python)" -B build/portable/smoke.py output/*.tar.gz
+      - name: Test the same archive offline on Debian and Fedora
+        run: |
+          for image in python:3.12-slim-bookworm fedora:latest; do
+            docker run --rm --network none --user 1000:1000 --env HOME=/tmp \
+              -v "$PWD/output:/packages:ro" -v "$PWD/build/portable/smoke.py:/smoke.py:ro" \
+              "$image" sh -ec 'python3 -B /smoke.py /packages/*.tar.gz'
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Tribler-Portable-Linux-x86_64
+          path: output/Tribler-Portable-*.tar.gz*
+          if-no-files-found: error
