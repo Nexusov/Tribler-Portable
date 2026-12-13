@@ -53,7 +53,7 @@ def profile_lock(root: Path) -> Iterator[None]:
     temp = root / "Temp"
     temp.mkdir(exist_ok=True)
     require_plain(temp)
-    with (temp / LOCK).open("a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW)) as lock:
+    with open(temp / LOCK, "a+b", opener=lambda path, flags: os.open(path, flags | os.O_NOFOLLOW)) as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError as error:

@@ -122,6 +122,7 @@ def smoke(archive: Path) -> None:
             version = (root / "portable-version.txt").read_text(encoding="ascii").strip()
             assert version.startswith("v") and f'content="{version}"' in page
             assert json.loads(first.request("/ui/locales/en_US.json"))["StrictAnonymity"]
+            assert json.loads(first.request("/ui/locales/ru_RU.json"))["FindingExits"]
             statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]
             assert statistics["endpoint_version"] == "0.1.76+portable.3"
             assert statistics["socks5_sessions"]

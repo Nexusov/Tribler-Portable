@@ -68,7 +68,10 @@ export function VideoDialog({download, ...props}: VideoDialogProps) {
                 setTranscode(true);
             } else if (response.status === 503) {
                 setMessage(
-                    t("VideoNeedsFFmpeg", "Place a trusted FFmpeg build in tools/ffmpeg.exe beside Tribler.exe.")
+                    t(
+                        "VideoNeedsFFmpeg",
+                        "Place a trusted FFmpeg build in tools/ffmpeg.exe on Windows or tools/ffmpeg on Linux. On Linux, make the file executable."
+                    )
                 );
             } else {
                 setMessage(t("VideoNeedsFile", "FFmpeg requires a complete local video file."));

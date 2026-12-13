@@ -19,13 +19,25 @@ export const AnonStatus = {
     HasExits: ["#83CD51", "AnonStatusHasExits"],
 } satisfies Readonly<Record<string, [string, string]>>;
 
-export function Footer() {
+function getAnonymityStatus({tunnel_peers, tunnel_exits}: TriblerStatistics) {
+    if (tunnel_exits === undefined) {
+        return AnonStatus.Disabled;
+    }
+
+    if (tunnel_exits > 0) {
+        return AnonStatus.HasExits;
+    }
+
+    return tunnel_peers ? AnonStatus.OnlyRelays : AnonStatus.NoPeers;
+}
+
+export function Footer({onExitCountChange}: {onExitCountChange: (count?: number) => void}) {
     const {t} = useTranslation();
 
     const [statistics, setStatistics] = useState<TriblerStatistics>({peers: 0, db_size: 0, num_torrents: 0});
     const [speeds, setSpeeds] = useState({up: 0, down: 0});
     const [interactions, setInteractions] = useState(0);
-    const [anonymityStatus, setAnonymityStatus] = useState<[string, string]>(AnonStatus.Disabled);
+    const anonymityStatus = getAnonymityStatus(statistics);
 
     const lastSample = useRef(0);
 
@@ -34,33 +46,23 @@ export function Footer() {
             let prevUp = statistics?.libtorrent?.total_sent_bytes || 0;
             let prevDown = statistics?.libtorrent?.total_recv_bytes || 0;
 
-            const [response, anonResponse] = await Promise.all([
-                triblerService.getTriblerStatistics(),
-                ipv8Service.getTunnelPeers(),
-            ]);
-            if (response && !isErrorDict(response)) {
-                const now = performance.now();
-                const elapsed = lastSample.current ? (now - lastSample.current) / 1000 : 0;
-                lastSample.current = now;
-                setStatistics(response);
-                setSpeeds({
-                    up: elapsed ? Math.max(0, (response.libtorrent?.total_sent_bytes ?? 0) - prevUp) / elapsed : 0,
-                    down: elapsed ? Math.max(0, (response.libtorrent?.total_recv_bytes ?? 0) - prevDown) / elapsed : 0,
-                });
+            const response = await triblerService.getTriblerStatistics();
+
+            if (!response || isErrorDict(response)) {
+                onExitCountChange();
+                setStatistics(({tunnel_exits, tunnel_peers, ...previous}) => previous);
+                return;
             }
 
-            if (anonResponse && !isErrorDict(anonResponse)) {
-                if (anonResponse.length == 0) {
-                    setAnonymityStatus(AnonStatus.NoPeers);
-                } else if (anonResponse.find((p) => p.flags.includes(2) || p.flags.includes(16384)) !== undefined) {
-                    // See also utils.formatFlags() for human description of these flags
-                    setAnonymityStatus(AnonStatus.HasExits);
-                } else {
-                    setAnonymityStatus(AnonStatus.OnlyRelays);
-                }
-            } else {
-                setAnonymityStatus(AnonStatus.Disabled);
-            }
+            const now = performance.now();
+            const elapsed = lastSample.current ? (now - lastSample.current) / 1000 : 0;
+            lastSample.current = now;
+            setStatistics(response);
+            onExitCountChange(response.tunnel_exits);
+            setSpeeds({
+                up: elapsed ? Math.max(0, (response.libtorrent?.total_sent_bytes ?? 0) - prevUp) / elapsed : 0,
+                down: elapsed ? Math.max(0, (response.libtorrent?.total_recv_bytes ?? 0) - prevDown) / elapsed : 0,
+            });
         },
         5000,
         true
@@ -93,7 +95,11 @@ export function Footer() {
                     <div className="flex items-center mx-1">
                         <DoubleArrowDownIcon className="w-4 mr-1" />
                         <span className="text-xs text-muted-foreground pr-1 select-none">
-                            {formatBytes(speeds.down)}/s ({formatBytes(statistics?.libtorrent?.total_recv_bytes || 0)})
+                            {formatBytes(speeds.down)}/s
+                            <span className="hidden sm:inline">
+                                {" "}
+                                ({formatBytes(statistics?.libtorrent?.total_recv_bytes || 0)})
+                            </span>
                         </span>
                     </div>
                 </EasyTooltip>
@@ -102,7 +108,11 @@ export function Footer() {
                     <div className="flex items-center mx-1">
                         <DoubleArrowUpIcon className="w-4 mr-1" />
                         <span className="text-xs text-muted-foreground pr-1 select-none">
-                            {formatBytes(speeds.up)}/s ({formatBytes(statistics?.libtorrent?.total_sent_bytes || 0)})
+                            {formatBytes(speeds.up)}/s
+                            <span className="hidden sm:inline">
+                                {" "}
+                                ({formatBytes(statistics?.libtorrent?.total_sent_bytes || 0)})
+                            </span>
                         </span>
                     </div>
                 </EasyTooltip>
@@ -119,8 +129,13 @@ export function Footer() {
                     </div>
                 </EasyTooltip>
                 <EasyTooltip content={t(anonymityStatus[1])}>
-                    <div className="flex items-center mr-1">
-                        <HatGlasses size={15} color={anonymityStatus[0]} />
+                    <div className="flex items-center mr-1 gap-1">
+                        <HatGlasses size={15} color={anonymityStatus[0]} aria-hidden />
+                        {statistics.tunnel_exits !== undefined && (
+                            <span className="text-xs text-muted-foreground text-nowrap">
+                                {t("TunnelExits", {exits: statistics.tunnel_exits, defaultValue: "Exits {{exits}}"})}
+                            </span>
+                        )}
                     </div>
                 </EasyTooltip>
                 <p className="text-sm text-muted-foreground/50">|</p>

@@ -32,9 +32,10 @@ export function SideLayout() {
         );
     });
     const [showNav, setShowNav] = useState(false);
+    const [exitCount, setExitCount] = useState<number>();
 
     return (
-        <div className="flex-grow flex flex-col">
+        <div className="min-w-0 flex-grow flex flex-col">
             <Header />
             <div className="flex-grow container px-0 flex flex-col md:flex-row md:space-x-4 lg:space-x-4 md:pl-6">
                 <div>
@@ -151,15 +152,15 @@ export function SideLayout() {
                         </Accordion>
                     </aside>
                 </div>
-                <div className="flex-grow flex flex-col">
-                    <div className="flex-grow flex">
+                <div className="min-w-0 flex-grow flex flex-col">
+                    <div className="min-w-0 flex-grow flex">
                         <Suspense fallback={<progress aria-label="Loading" />}>
-                            <Outlet />
+                            <Outlet context={exitCount} />
                         </Suspense>
                     </div>
                 </div>
             </div>
-            <Footer />
+            <Footer onExitCountChange={setExitCount} />
         </div>
     );
 }

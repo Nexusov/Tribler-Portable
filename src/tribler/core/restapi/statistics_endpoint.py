@@ -9,7 +9,7 @@ import ipv8_rust_tunnels
 from aiohttp import web
 from aiohttp_apispec import docs, json_schema
 from ipv8.REST.schema import schema
-from ipv8_rust_tunnels import NotOpenError
+from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, NotOpenError
 from marshmallow.fields import Integer, String
 
 from tribler.core.restapi.rest_endpoint import HTTP_NOT_FOUND, MAX_REQUEST_SIZE, RESTEndpoint, RESTResponse
@@ -63,6 +63,8 @@ class TriblerStatsDict(TypedDict):
     """
 
     peers: NotRequired[int]
+    tunnel_peers: NotRequired[int]
+    tunnel_exits: NotRequired[int]
     db_size: NotRequired[int]
     num_torrents: NotRequired[int]
     endpoint_version: NotRequired[str | None]
@@ -98,6 +100,8 @@ class StatisticsEndpoint(RESTEndpoint):
                 "schema": schema(TriblerStatisticsResponse={
                     "tribler_statistics": schema(TriblerStatistics={
                         "database_size": Integer,
+                        "tunnel_peers": Integer,
+                        "tunnel_exits": Integer,
                         "torrent_queue_stats": [
                             schema(TorrentQueueStats={
                                 "failed": Integer,
@@ -148,6 +152,8 @@ class StatisticsEndpoint(RESTEndpoint):
             stats_dict["libtorrent"] = lt_stats
 
         if self.tunnel_community and self.tunnel_community.engine:
+            stats_dict["tunnel_peers"] = len(self.tunnel_community.get_peers())
+            stats_dict["tunnel_exits"] = len(self.tunnel_community.get_candidates(PEER_FLAG_EXIT_BT))
             stats_dict["socks5_sessions"] = cast(
                 "list[Socks5StatsDict]",
                 self.tunnel_community.engine.get_socks5_statistics()

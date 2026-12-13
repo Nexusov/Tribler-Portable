@@ -2,6 +2,7 @@ from unittest.mock import Mock
 
 from ipv8.test.base import TestBase
 from ipv8.test.REST.rest_base import MockRequest, response_to_json
+from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT
 
 from tribler.core.restapi.statistics_endpoint import StatisticsEndpoint
 
@@ -10,6 +11,22 @@ class TestStatisticsEndpoint(TestBase):
     """
     Tests for the StatisticsEndpoint class.
     """
+
+    async def test_tunnel_counts(self) -> None:
+        """Report only BitTorrent exit candidates and no peer identities."""
+        endpoint = StatisticsEndpoint()
+        tunnels = Mock()
+        endpoint.tunnel_community = tunnels
+        tunnels.engine.get_socks5_statistics.return_value = []
+        tunnels.get_peers.return_value = [Mock(), Mock()]
+
+        for exits in ([], [Mock()]):
+            tunnels.get_candidates.return_value = exits
+            body = await response_to_json(endpoint.get_tribler_stats(MockRequest("/api/statistics/tribler")))
+            stats = body["tribler_statistics"]
+            self.assertEqual(2, stats["tunnel_peers"])
+            self.assertEqual(len(exits), stats["tunnel_exits"])
+            tunnels.get_candidates.assert_called_with(PEER_FLAG_EXIT_BT)
 
     async def test_get_tribler_stats_no_mds(self) -> None:
         """

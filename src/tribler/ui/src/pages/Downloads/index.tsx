@@ -11,7 +11,7 @@ import {Input} from "@/components/ui/input";
 import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from "@/components/ui/resizable";
 import {useCallback, useEffect, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import {useLocation} from "react-router-dom";
+import {useLocation, useOutletContext} from "react-router-dom";
 import {useInterval} from "@/hooks/useInterval";
 import {usePrevious} from "@/hooks/usePrevious";
 import {useResizeObserver} from "@/hooks/useResizeObserver";
@@ -27,6 +27,17 @@ export const filterActive = [0, 1, 2, 3, 4, 7, 8, 9, 10];
 export const filterInactive = [5, 6, 11];
 export const filterCompletedOrInactive = [4, 5, 6];
 export const filterInactiveUnqueued = [5, 6];
+
+function TunnelStatus() {
+    const {t} = useTranslation();
+    const exits = useOutletContext<number | undefined>();
+
+    if (exits === undefined) {
+        return t("WaitingForExit", "Waiting for tunnel");
+    }
+
+    return exits > 0 ? t("BuildingTunnel", "Building tunnel") : t("FindingExits", "Finding exits");
+}
 
 const downloadColumns: ColumnDef<Download>[] = [
     {
@@ -102,28 +113,27 @@ const downloadColumns: ColumnDef<Download>[] = [
         accessorKey: "progress",
         header: getHeader("Status"),
         cell: ({row}) => {
-            const {t} = useTranslation();
+            const {status_code, status, progress} = row.original;
+            const failed = status_code === StatusCode.STOPPED_ON_ERROR;
             const label =
-                row.original.status_code === StatusCode.EXIT_NODES
-                    ? t("WaitingForExit", "Waiting for tunnel")
-                    : capitalize(row.original.status.replaceAll("_", " "));
-            let status = `${label} ${Math.floor(row.original.progress * 100)}%`;
-            let progress = row.original.progress * 100;
-            let color = "text-tribler";
-
-            if (row.original.status_code == StatusCode.STOPPED_ON_ERROR) {
-                status = "Error";
-                progress = 100;
-                color = "text-red-600";
-            }
+                status_code === StatusCode.EXIT_NODES ? <TunnelStatus /> : capitalize(status.replaceAll("_", " "));
 
             return (
                 <div className="grid">
                     <div className="col-start-1 row-start-1">
-                        <Progress progress={progress} color={color} />
+                        <Progress
+                            progress={failed ? 100 : progress * 100}
+                            color={failed ? "text-red-600" : "text-tribler"}
+                        />
                     </div>
                     <div className="text-nowrap px-1 col-start-1 row-start-1 text-black dark:font-mediumnormal text-center align-middle">
-                        {status}
+                        {failed ? (
+                            "Error"
+                        ) : (
+                            <>
+                                {label} {Math.floor(progress * 100)}%
+                            </>
+                        )}
                     </div>
                 </div>
             );

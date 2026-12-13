@@ -24,7 +24,12 @@ export default function Versions() {
         <section className="max-w-xl space-y-4 p-6">
             <h2 className="font-semibold">Tribler Portable {portableVersion}</h2>
             <p>Stable · Tribler 8.4.3</p>
-            <p>{t("PortableMaintenance", "Quit Tribler and run Maintenance.cmd to manage updates and backups.")}</p>
+            <p>
+                {t(
+                    "PortableMaintenance",
+                    "Quit Tribler before updating or backing up. On Windows, run Maintenance.cmd. On Linux, run ./Maintenance.sh update or ./Maintenance.sh backup from the app folder."
+                )}
+            </p>
             <a
                 className="inline-block underline"
                 href="https://github.com/Nexusov/Tribler-Portable/releases"

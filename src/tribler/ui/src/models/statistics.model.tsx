@@ -2,6 +2,8 @@
 
 export interface TriblerStatistics {
     peers: number;
+    tunnel_peers?: number;
+    tunnel_exits?: number;
     db_size: number;
     num_torrents: number;
     libtorrent?: {

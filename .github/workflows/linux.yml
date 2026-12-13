@@ -22,7 +22,7 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: '22'
-      - uses: actions/cache@v4
+      - uses: actions/cache/restore@v4
         id: wheel
         with:
           path: output/wheels
@@ -33,6 +33,11 @@ jobs:
           RUSTFLAGS: '--cfg tokio_unstable'
         shell: pwsh
         run: ./build/portable/tunnels/build.ps1
+      - uses: actions/cache/save@v4
+        if: steps.wheel.outputs.cache-hit != 'true'
+        with:
+          path: output/wheels
+          key: ${{ steps.wheel.outputs.cache-primary-key }}
       - name: Build Web UI
         working-directory: src/tribler/ui
         run: |
