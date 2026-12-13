@@ -152,17 +152,30 @@ async def start_download(config: TriblerConfigManager, server_url: str, torrent_
             logger.warning("Failed to start torrent %s: %s", torrent_uri, await response.text())
 
 
-def init_config(parsed_args: Arguments) -> TriblerConfigManager:
+def init_config(parsed_args: Arguments, portable_root: Path | None = None) -> TriblerConfigManager:
     """
     Add environment variables to the configuration.
     """
     logging.basicConfig(level=parsed_args["log_level"], stream=sys.stdout)
-    logger.info("Run Tribler: %s", parsed_args)
-
-    root_state_dir = get_root_state_directory(os.environ.get("TSTATEDIR", "state_directory"))
+    root_state_dir = (portable_root / "Data" if portable_root else
+                      get_root_state_directory(os.environ.get("TSTATEDIR", "state_directory")))
     (root_state_dir / VERSION_SUBDIR).mkdir(exist_ok=True, parents=True)
     logger.info("Root state dir: %s", root_state_dir)
     config = TriblerConfigManager(root_state_dir / VERSION_SUBDIR / "configuration.json")
+    if portable_root:
+        from tribler.portable_paths import configure_portable_paths
+
+        configure_portable_paths(config, portable_root)
+        # A separate loopback host keeps the UI cookie independent of a normal installation.
+        config.set("api/http_host", "127.0.0.2")
+        config.set("api/http_enabled", True)
+        config.set("api/https_enabled", False)
+        config.set("api/http_port", 0)
+        config.set("api/http_port_running", 0)
+        config.set("api/https_port_running", 0)
+        for interface in config.get("ipv8")["interfaces"]:
+            interface["port"] = 0
+
     config.set("state_dir", str(root_state_dir))
     config.set("ipv8/working_directory", str(root_state_dir))
     new_key_paths = []
@@ -172,11 +185,11 @@ def init_config(parsed_args: Arguments) -> TriblerConfigManager:
         new_key_paths.append(key_entry)
     config.set("ipv8/keys", new_key_paths)
 
-    if "CORE_API_PORT" in os.environ:
+    if not portable_root and "CORE_API_PORT" in os.environ:
         config.set("api/http_port", int(os.environ.get("CORE_API_PORT")))
         config.write()
 
-    if "CORE_API_KEY" in os.environ:
+    if not portable_root and "CORE_API_KEY" in os.environ:
         config.set("api/key", os.environ.get("CORE_API_KEY"))
         config.write()
 
@@ -193,7 +206,7 @@ def load_torrent_uri(parsed_args: Arguments) -> str | None:
     torrent_uri = parsed_args.get("torrent")
     if torrent_uri and os.path.exists(torrent_uri):
         if torrent_uri.endswith(".torrent"):
-            torrent_uri = Path(torrent_uri).as_uri()
+            torrent_uri = Path(torrent_uri).absolute().as_uri()
         if torrent_uri.endswith(".magnet"):
             torrent_uri = Path(torrent_uri).read_text()
     return torrent_uri
@@ -254,7 +267,7 @@ def recolor_tray_icon(pil_icon: Image, rgb_code: str) -> Image:
         return pil_icon
 
 
-def spawn_tray_icon(session: Session, config: TriblerConfigManager) -> Icon:
+def spawn_tray_icon(session: Session, config: TriblerConfigManager, *, prompt: bool = False) -> Icon:
     """
     Create the tray icon.
     """
@@ -276,7 +289,7 @@ def spawn_tray_icon(session: Session, config: TriblerConfigManager) -> Icon:
     menu = (pystray.MenuItem("Open", lambda: open_webbrowser_tab(url)),
             pystray.MenuItem("Quit", session.shutdown_event.set))
     icon = pystray.Icon("Tribler", icon=image, title="Tribler", menu=menu)
-    if not config.get("start_minimized"):
+    if prompt or not config.get("start_minimized"):
         open_webbrowser_tab(url)
     if sys.platform == "darwin":
         icon.run_detached(None)
@@ -286,7 +299,7 @@ def spawn_tray_icon(session: Session, config: TriblerConfigManager) -> Icon:
     return icon
 
 
-async def main() -> bool:
+async def main(portable_root: Path | None = None) -> bool:
     """
     The main script entry point.
 
@@ -294,9 +307,9 @@ async def main() -> bool:
     """
     try:
         parsed_args = parse_args()
-        config = init_config(parsed_args)
+        config = init_config(parsed_args, portable_root)
 
-        logger.info("Creating session. API port: %d. API key: %s.", config.get("api/http_port"), config.get("api/key"))
+        logger.info("Creating session. API port: %d.", config.get("api/http_port"))
         session = Session(config)
 
         torrent_uri = load_torrent_uri(parsed_args)
@@ -320,8 +333,15 @@ async def main() -> bool:
     except Exception as exc:
         show_error(exc, True)
 
-    server_url, _ = await session.find_api_server()
-    icon = None if headless else spawn_tray_icon(session, config)
+    if portable_root:
+        server_url = f"http://{config.get('api/http_host')}:{session.rest_manager.get_api_port()}"
+        pending = portable_root / "Temp" / "starting"
+        pending.write_text(str(session.rest_manager.get_api_port()), encoding="ascii")
+        pending.replace(pending.with_name("ready"))
+    else:
+        server_url, _ = await session.find_api_server()
+    prompt = bool(torrent_uri and config.get("libtorrent/ask_download_settings"))
+    icon = None if headless else spawn_tray_icon(session, config, prompt=prompt)
 
     if server_url and torrent_uri:
         # Don't block a "shutdown" event while waiting for a GUI that may never come.

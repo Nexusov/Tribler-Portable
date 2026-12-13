@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 import base64
-from configparser import ConfigParser
+from configparser import BasicInterpolation, ConfigParser
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, NotRequired, TypedDict, cast
 
 import libtorrent as lt
+
+from tribler.portable_paths import portable_path, portable_root
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -95,18 +97,21 @@ class DownloadConfig:
     Step (4) is to guarantee mypy that - even if a programmer forgets ``get_parser()`` - the output is correct.
     """
 
-    def __init__(self, config: ConfigParser) -> None:
+    def __init__(self, config: ConfigParser, root: Path | None = None) -> None:
         """
         Create a download config from the given ConfigObj.
         """
         self.config = config
+        self.root = root
 
     @staticmethod
-    def get_parser() -> ConfigParser:
+    def get_parser(*, portable: bool = False) -> ConfigParser:
         """
         Get a new  parser for Download config files.
         """
-        parser = ConfigParser(default_section="download_defaults")
+        # Portable folders can contain literal percent signs.
+        interpolation = None if portable else BasicInterpolation()
+        parser = ConfigParser(default_section="download_defaults", interpolation=interpolation)
         parser.read_dict(cast("Mapping[str, Mapping[str, Any]]", DEFAULTS))
         return parser
 
@@ -115,18 +120,18 @@ class DownloadConfig:
         """
         Get the file name of the download spec. Optionally, read into an existing DownloadConfig.
         """
-        parser = into.config if into is not None else DownloadConfig.get_parser()
-        with open(file_path) as f:
-            parser.read_string(f.read())
-        return into if into is not None else DownloadConfig(parser)
+        config = into if into is not None else DownloadConfig(DownloadConfig.get_parser())
+        with open(file_path, encoding="utf-8" if config.root else None) as f:
+            config.config.read_string(f.read())
+        return config
 
     @staticmethod
     def from_defaults(settings: TriblerConfigManager) -> DownloadConfig:
         """
         Create a new download config from the given Tribler configuration.
         """
-        parser = DownloadConfig.get_parser()
-        config = DownloadConfig(parser)
+        root = portable_root(settings)
+        config = DownloadConfig(DownloadConfig.get_parser(portable=root is not None), root)
 
         if settings.get("libtorrent/download_defaults/anonymity_enabled"):
             config.set_hops(int(settings.get("libtorrent/download_defaults/number_hops")))
@@ -144,15 +149,15 @@ class DownloadConfig:
         """
         Create a copy of this config.
         """
-        parser = DownloadConfig.get_parser()
+        parser = DownloadConfig.get_parser(portable=self.root is not None)
         parser.read_dict(self.config)
-        return DownloadConfig(parser)
+        return DownloadConfig(parser, self.root)
 
     def write(self, filename: str) -> None:
         """
         Write the contents of this config to a file.
         """
-        with open(filename, "w") as f:
+        with open(filename, "w", encoding="utf-8" if self.root else None) as f:
             self.config.write(f)
 
     def set_dest_dir(self, path: Path | str) -> None:
@@ -161,13 +166,14 @@ class DownloadConfig:
 
         :param path: A path of a directory.
         """
-        self.config["download_defaults"]["saveas"] = str(path)
+        self.config["download_defaults"]["saveas"] = portable_path(path, self.root)
 
     def get_dest_dir(self) -> Path:
         """
         Gets the directory where to save this Download.
         """
-        return Path(self.config["download_defaults"].get("saveas") or "")
+        path = Path(self.config["download_defaults"].get("saveas") or "")
+        return self.root / path if self.root else path
 
     def set_completed_dir(self, path: Path | str) -> None:
         """
@@ -175,14 +181,16 @@ class DownloadConfig:
 
         :param path: A path of a directory.
         """
-        self.config["download_defaults"]["completed_dir"] = str(path)
+        self.config["download_defaults"]["completed_dir"] = portable_path(path, self.root)
 
     def get_completed_dir(self) -> Path | None:
         """
         Gets the directory where to move this Download upon completed.
         """
         completed_dir = self.config["download_defaults"].get("completed_dir")
-        return Path(completed_dir) if completed_dir else None
+        if not completed_dir:
+            return None
+        return self.root / completed_dir if self.root else Path(completed_dir)
 
     def set_hops(self, hops: int) -> None:
         """

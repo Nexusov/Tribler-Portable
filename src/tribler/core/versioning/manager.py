@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 from aiohttp import ClientSession, ClientTimeout
 from packaging.version import Version
 
+from tribler.portable_paths import portable_root
 from tribler.tribler_config import TriblerConfigManager
 from tribler.upgrade_script import FROM, TO, upgrade
 
@@ -53,6 +54,10 @@ class VersioningManager:
         """
         Check the tribler.org + GitHub websites for a new version.
         """
+        # Upstream installers cannot update a portable profile.
+        if portable_root(self.config):
+            return None
+
         current_version = self.get_current_version()
         if current_version is None:
             return None
