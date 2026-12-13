@@ -12,7 +12,6 @@ from aiohttp import web
 from aiohttp.web_exceptions import HTTPPartialContent, HTTPRequestRangeNotSatisfiable
 from aiohttp.web_response import StreamResponse
 from aiohttp_apispec import docs, json_schema
-from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT
 from ipv8.REST.schema import schema
 from marshmallow.fields import Boolean, Float, Integer, List, String
 
@@ -925,21 +924,14 @@ class DownloadsEndpoint(RESTEndpoint):
         state = download.get_state()
         status = state.get_status()
 
-        # Nothing to do with tunnels. If stopped - it happened by the user or libtorrent-only reason
-        stopped_by_user = state.lt_status and state.lt_status.paused
-
-        if status == DownloadStatus.STOPPED and not stopped_by_user:
-            if download.config.get_hops() == 0:
-                return DownloadStatus.STOPPED
-
-            # Are we waiting for exit nodes?
-            if self.tunnel_community and not self.tunnel_community.get_candidates(PEER_FLAG_EXIT_BT):
-                return DownloadStatus.EXIT_NODES
-
-            # We're probably waiting for the DHT to be ready. See DownloadManager.dht_ready_task.
-            return DownloadStatus.LOADING
-
-        return status
+        if status not in (DownloadStatus.STOPPED, DownloadStatus.DOWNLOADING, DownloadStatus.METADATA):
+            return status
+        hops = download.config.get_hops()
+        if hops <= 0 or (state.lt_status and (state.lt_status.paused or state.lt_status.num_peers)):
+            return status
+        if self.tunnel_community and not self.tunnel_community.count_circuits(hops=hops):
+            return DownloadStatus.EXIT_NODES
+        return DownloadStatus.LOADING if status == DownloadStatus.STOPPED else status
 
     @docs(
         tags=["Libtorrent"],

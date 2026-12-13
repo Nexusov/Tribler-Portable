@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import libtorrent as lt
 
+from tribler.core.libtorrent.download_manager.download import Download
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig
 from tribler.core.libtorrent.download_manager.download_manager import DownloadManager
 from tribler.core.libtorrent.restapi.downloads_endpoint import DownloadsEndpoint
@@ -52,6 +53,14 @@ class StrictDownloadTests(unittest.IsolatedAsyncioTestCase):
         (manager.state_dir / "lt.state").write_bytes(lt.bencode(saved.save_state()))
         session = manager.create_session()
         self.assertEqual("127.0.0.1:49161,[::1]:49162", session.get_settings()["listen_interfaces"])
+
+    async def test_only_retry_failed_http_announces(self) -> None:
+        task = Mock()
+        ok, failed, udp = "http://ok.invalid", "http://failed.invalid", "udp://other.invalid"
+        task.handle.trackers.return_value = [{"url": url} for url in (ok, failed, udp, "http://new.invalid")]
+        task.tracker_status = {ok: (0, "Working"), failed: (-1, "Error"), udp: (-1, "Error")}
+        Download.retry_failed_trackers(task)
+        task.handle.force_reannounce.assert_called_once_with(0, 1)
 
     async def test_setting_is_read_once_per_session(self) -> None:
         self.settings.set("libtorrent/download_defaults/strict_anonymity", False)

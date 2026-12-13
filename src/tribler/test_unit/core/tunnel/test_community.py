@@ -34,6 +34,7 @@ class MockTriblerTunnelCommunity(TriblerTunnelCommunity):
         self.bittorrent_peers: dict[Download, set[tuple[str, int]]] = {}
         self.download_states: dict[bytes, DownloadStatus] = {}
         self.last_forced_announce: dict[bytes, float] = {}
+        self.exit_walk = Mock()
         self.candidates = {}
         self.settings = settings
         self.engine = Mock(
@@ -66,9 +67,7 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         """
         Set up a fake dht provider.
         """
-        exit_cache = Mock(open=Mock(return_value=Mock(__enter__=Mock(return_value=self.fake_cache_file),
-                                                      __exit__=Mock())),
-                          write_bytes=self.fake_cache_file.write)
+        exit_cache = Mock(read_bytes=self.fake_cache_file.getvalue, write_bytes=self.fake_cache_file.write)
         config = TriblerTunnelSettings(remove_tunnel_delay=0, max_circuits=1, socks_servers=[], notifier=Notifier(),
                                        exitnode_cache=exit_cache, download_manager=Mock(socks_listen_ports=[]))
         mock_ipv8 = MockIPv8("curve25519", MockTriblerTunnelCommunity, config)
@@ -134,12 +133,38 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
 
         self.assertNotIn(mock_torrent, self.overlay(0).bittorrent_peers)
 
+    def test_recover_after_missing_exit(self) -> None:
+        """Resume discovery only while waiting and retry a failed announce once on recovery."""
+        overlay = self.overlay(0)
+        overlay.get_peers = Mock(return_value=[Mock()] * 23)
+        state = Mock()
+        download = state.get_download.return_value
+        download.get_def.return_value.infohash = b"x" * 20
+        download.config.get_hops.return_value = 2
+        download.hidden = False
+        download.get_state.return_value = state
+        state.get_status.return_value = DownloadStatus.DOWNLOADING
+        state.lt_status.num_peers = 0
+        overlay.monitor_downloads([state])
+        overlay.exit_walk.take_step.assert_called_once()
+        download.retry_failed_trackers.assert_not_called()
+        overlay.engine.count_circuits.return_value = 1
+        overlay.monitor_downloads([state])
+        overlay.last_forced_announce[b"x" * 20] -= 61
+        overlay.monitor_downloads([state])
+        self.assertEqual(download.force_dht_announce.call_count, 2)
+        overlay.exit_walk.take_step.assert_called_once()
+        download.retry_failed_trackers.assert_called_once()
+        overlay.monitor_downloads([])
+        self.assertFalse(overlay.last_forced_announce)
+
     def test_monitor_downloads_ignore_hidden(self) -> None:
         """
         Test if hidden downloads get ignored by monitor_downloads.
         """
         mock_state = Mock()
         mock_download = Mock(hidden=True, get_state=Mock(return_value=mock_state))
+        mock_download.config.get_hops.return_value = -1
         mock_state.get_download = lambda: mock_download
         self.overlay(0).engine.count_circuits.return_value = 0
 
@@ -212,6 +237,39 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         self.overlay(0).cache_exitnodes_to_disk()
 
         self.assertEqual(bytes([ADDRESS_TYPE_IPV4]) + bytes(range(6)), self.fake_cache_file.read())
+
+    def test_wait_for_seeder_port(self) -> None:
+        """A missing listen alert must not interrupt tunnel monitoring."""
+        overlay = self.overlay(0)
+        overlay.get_download = Mock()
+        overlay.get_download.return_value.config.get_hops.return_value = 2
+        manager = overlay.settings.download_manager
+        manager.listen_ports = {}
+        manager.get_session.return_value.done.return_value = False
+        overlay.create_introduction_point(b"x" * 20)
+        overlay.engine.create_introduction_point.assert_not_called()
+        manager.listen_ports[2] = {"0.0.0.0": 1234}
+        overlay.create_introduction_point(b"x" * 20)
+        overlay.engine.set_udp_associate_default_remote.assert_called_once_with(("127.0.0.1", 1234), 2)
+
+    def test_only_retry_unknown_cached_exits(self) -> None:
+        """Stop contacting a cached address once it has responded as an exit."""
+        overlay = self.overlay(0)
+        overlay.settings.exitnode_cache = Mock()
+        overlay.settings.exitnode_cache.read_bytes.return_value = bytes([ADDRESS_TYPE_IPV4]) + bytes(range(6))
+        overlay.endpoint.send = Mock()
+        overlay.restore_exitnodes_from_disk()
+        peer = Peer(b"LibNaCLPK:" + b"\x00" * 64, ("0.1.2.3", 1029))
+        overlay.candidates = {peer: {PEER_FLAG_EXIT_BT}}
+        overlay.restore_exitnodes_from_disk()
+        overlay.endpoint.send.assert_called_once()
+
+    def test_no_exits_preserves_previous_cache(self) -> None:
+        """A short run with no exits must not erase the next launch's bootstrap contacts."""
+        self.overlay(0).settings.exitnode_cache = Mock()
+        self.overlay(0).candidates = {}
+        self.overlay(0).cache_exitnodes_to_disk()
+        self.overlay(0).settings.exitnode_cache.write_bytes.assert_not_called()
 
     def test_cache_exitnodes_to_disk_os_error(self) -> None:
         """

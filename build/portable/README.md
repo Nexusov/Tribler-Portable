@@ -1,11 +1,11 @@
-# Tribler Portable 1.0.0
+# Tribler Portable 1.0.1
 
 Independent Windows x64 build based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
-Includes libtorrent 2.1.3 and Rust tunnels 0.1.76.
+Includes libtorrent 2.1.3 and Rust tunnels 0.1.76 with fixes for multi-hop routes and HTTP trackers.
 
 ## Run the portable package
 
-1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.0) to a writable folder.
+1. Extract the entire [release ZIP](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.1) to a writable folder.
    Keep `portable.ini` beside `Tribler.exe`. The package includes Python.
 2. Run `Tribler.exe` and choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
 3. Close the tab to leave transfers running. To reopen the interface, choose **Open** from the tray
@@ -27,6 +27,10 @@ Use one portable profile per browser profile.
 
 This option is off by default. In **Settings → Anonymity**, enable **Require tunnels for all downloads and seeding**.
 Click **Save**, choose **Quit** from the tray and restart. The Downloads page confirms when the setting is active.
+
+**Waiting for tunnel** means the client is still building a route with the selected number of hops.
+The client keeps looking for a BitTorrent exit. It never switches the task to a direct connection.
+A working route still needs reachable peers.
 
 Direct tasks stay on disk and are skipped at startup. Disable the option, save and restart to restore them.
 HTTP and HTTPS torrent imports are blocked while the option is active. Use magnet links or local files.
@@ -58,14 +62,15 @@ If scripts are disabled, use the manual update steps below.
 Move the entire folder while Tribler is closed. Paths inside it follow the new drive letter.
 External destinations must remain available at their original locations.
 
-For updates from either previous portable build, back up the entire closed folder, then extract the [new ZIP](https://github.com/Nexusov/Tribler-Portable/releases) separately.
+For updates from a previous portable build, back up the entire closed folder, then extract the [new ZIP](https://github.com/Nexusov/Tribler-Portable/releases) separately.
 Copy `Data`, `Downloads` and any custom download folders into the new directory, preserving their layout.
 Start only one copy of a profile at a time. To roll back, quit and restore the original backup.
 
 ## Build from source
 
 Skip this section if you downloaded the Windows ZIP. To build the `portable` branch, use Windows x64,
-CPython 3.12 x64, Node.js 22, Git and 7-Zip with NSIS support. Download
+CPython 3.12 x64, Node.js 22, Git, PowerShell 7 and 7-Zip with NSIS support. For the tunnel module, install
+stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and Perl. Download
 [Tribler_8.4.3_x64.exe](https://github.com/Tribler/tribler/releases/tag/v8.4.3) to the root of your
 [portable checkout](https://github.com/Nexusov/Tribler-Portable/tree/portable). The build verifies the installer checksum and extracts it without running it.
 
@@ -73,6 +78,7 @@ Run these commands in PowerShell from the repository root.
 
 ```powershell
 git submodule update --init pyipv8
+./build/portable/tunnels/build.ps1
 Push-Location src/tribler/ui
 npm ci --no-audit --no-fund --ignore-scripts
 npm run build
@@ -81,7 +87,7 @@ python -B build/portable/build.py Tribler_8.4.3_x64.exe output/Tribler-Portable.
 python -B build/portable/smoke.py output/Tribler-Portable.zip
 ```
 
-The build reuses the upstream launcher and Python runtime. It verifies both replacement wheels, compiles the pinned py-ipv8 source and packages the rebuilt browser interface.
+The build reuses the upstream launcher and Python runtime. It verifies the libtorrent wheel, builds the patched tunnel module with a locked dependency list, compiles py-ipv8 and packages the browser interface.
 It runs regression tests against the packaged modules and writes a ZIP and SHA-256 checksum to `output`.
 
 The smoke test launches the executable with networking enabled in a disposable profile.

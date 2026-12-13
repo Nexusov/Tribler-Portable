@@ -1197,10 +1197,18 @@ class Download(TaskManager):
         self.config.set_upload_mode(upload_mode)
         handle.set_upload_mode(upload_mode)
 
+    @check_handle(None)
+    def retry_failed_trackers(self, handle: lt.torrent_handle) -> None:
+        """Retry failed HTTP announces when a suitable tunnel becomes available."""
+        for index, tracker in enumerate(handle.trackers()):
+            url = tracker["url"]
+            if url.startswith("http://") and self.tracker_status.get(url, (0, ""))[0] == -1:
+                handle.force_reannounce(0, index)
+
     @require_handle
     def force_dht_announce(self, handle: lt.torrent_handle) -> None:
         """
-        Force announce thid download on the DHT.
+        Force announce this download on the DHT.
         """
         handle.force_dht_announce()
 

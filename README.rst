@@ -4,8 +4,8 @@ Tribler Portable
 Run Tribler Portable on **Windows x64** from a writable folder or USB drive.
 No installation or separate Python runtime is required.
 
-`Download 1.0.0 <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.0.0/Tribler-Portable-1.0.0-win-x64.zip>`_ ·
-`Release notes and SHA-256 <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.0>`_
+`Download 1.0.1 <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.0.1/Tribler-Portable-1.0.1-win-x64.zip>`_ ·
+`Release notes and SHA-256 <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.1>`_
 
 This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_.
 Its version numbers start at 1.0.0.
@@ -25,9 +25,9 @@ What changed
 
 * Settings, identity keys and transfer progress stay in ``Data``.
   **Keep this folder private.** Files go to ``Downloads`` by default.
-* The browser loads settings, charts and the video player on demand.
+* The browser opens while the core starts. It loads settings, charts and the video player on demand.
   You can rename individual files and change their download priority.
-* The client uses libtorrent 2.1.3 and Rust tunnels 0.1.76.
+* The client uses libtorrent 2.1.3 and a patched build of Rust tunnels 0.1.76.
   In **Settings → Anonymity**, you can require tunnels for downloads and seeding.
   Save and restart to apply. Tunnels can reduce speed and cannot guarantee anonymity.
 

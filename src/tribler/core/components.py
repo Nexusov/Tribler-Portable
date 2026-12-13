@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 # ruff: noqa: PLC0415
 
 CommunityT = TypeVar("CommunityT", bound=Community)
+DEFAULT_PEER_TARGET = 20
 
 
 class CommunityLauncherWEndpoints(CommunityLauncher["Session", CommunityT], metaclass=ABCMeta):
@@ -69,7 +70,7 @@ class BaseLauncher(CommunityLauncherWEndpoints[CommunityT], metaclass=ABCMeta):
         """
         Adhere to the default walking behavior.
         """
-        return [(RandomWalk, {}, 20)]
+        return [(RandomWalk, {}, DEFAULT_PEER_TARGET)]
 
     def get_my_peer(self, ipv8: IPv8, session: Session) -> Peer:
         """

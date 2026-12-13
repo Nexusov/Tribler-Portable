@@ -1,5 +1,13 @@
 # Tribler Portable
 
+## [1.0.1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.1)
+
+* Open the browser earlier and load Python modules from fewer files.
+* Keep searching for a BitTorrent exit when the peer list fills up with relays.
+* Preserve the selected exit and its HTTP support on multi-hop routes.
+* Request uncompressed tracker replies and retry failed announces when a tunnel becomes available.
+* Show **Waiting for tunnel** until the requested route is ready.
+
 ## [1.0.0](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.0.0)
 
 * Start independent versioning on the Tribler 8.4.3 base.

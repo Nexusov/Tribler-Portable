@@ -8,9 +8,11 @@ from typing import TYPE_CHECKING
 
 import ipv8_rust_tunnels
 from ipv8.messaging.anonymization.community import TunnelCommunity, TunnelSettings
+from ipv8.peerdiscovery.discovery import RandomWalk
 from ipv8.peerdiscovery.network import Network
 from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, PEER_FLAG_EXIT_IPV8
 
+from tribler.core.components import DEFAULT_PEER_TARGET
 from tribler.core.libtorrent.download_manager.download_state import DownloadState, DownloadStatus
 
 if TYPE_CHECKING:
@@ -29,6 +31,8 @@ DESTROY_REASON_BALANCE = 65535
 PEER_FLAG_EXIT_HTTP = 32768
 PEER_FLAG_EXIT_BACKUP = 16384
 MAX_HTTP_PACKET_SIZE = 1400
+ANNOUNCE_INTERVAL = 60
+EXIT_CACHE_DELAYS = (0.5, 5, 20)
 
 
 class TriblerTunnelSettings(TunnelSettings):
@@ -67,10 +71,13 @@ class TriblerTunnelCommunity(TunnelCommunity):
         self.bittorrent_peers: dict[Download, set[tuple[str, int]]] = {}
         self.download_states: dict[bytes, DownloadStatus] = {}
         self.last_forced_announce: dict[bytes, float] = {}
+        self.exit_walk = RandomWalk(self, target_interval=1)
         self._loop = asyncio.get_running_loop()
 
         if settings.exitnode_cache is not None:
-            self.register_task("Load cached exitnodes", self.restore_exitnodes_from_disk, delay=0.5)
+            # A single UDP introduction can be lost during startup.
+            for delay in EXIT_CACHE_DELAYS:
+                self.register_task(f"Load cached exits after {delay}s", self.restore_exitnodes_from_disk, delay=delay)
 
         self.register_task("Poll download manager for new or changed downloads", self._poll_download_manager,
                            interval=1.0)
@@ -126,6 +133,8 @@ class TriblerTunnelCommunity(TunnelCommunity):
         for peer in self.get_candidates(PEER_FLAG_EXIT_BT):
             exit_nodes.add_verified_peer(peer)
         snapshot = exit_nodes.snapshot()
+        if not snapshot:
+            return
         self.logger.info("Writing exit nodes to cache file: %s", str(self.settings.exitnode_cache))
         try:
             self.settings.exitnode_cache.write_bytes(snapshot)
@@ -136,15 +145,20 @@ class TriblerTunnelCommunity(TunnelCommunity):
         """
         Send introduction requests to peers stored in the file self.settings.exitnode_cache.
         """
-        if self.settings.exitnode_cache.is_file():
-            self.logger.debug("Loading exit nodes from cache: %s", self.settings.exitnode_cache)
-            exit_nodes = Network()
-            with self.settings.exitnode_cache.open("rb") as cache:
-                exit_nodes.load_snapshot(cache.read())
-            for exit_node in exit_nodes.get_walkable_addresses():
+        cache = self.settings.exitnode_cache
+        if cache is None or not cache.is_file():
+            return
+        exit_nodes = Network()
+        try:
+            exit_nodes.load_snapshot(cache.read_bytes())
+        except OSError as exc:
+            self.logger.warning("Could not read the exit cache: %s", exc)
+            return
+
+        known = {peer.address for peer in self.get_candidates(PEER_FLAG_EXIT_BT)}
+        for exit_node in exit_nodes.get_walkable_addresses():
+            if exit_node not in known:
                 self.endpoint.send(exit_node, self.create_introduction_request(exit_node))
-        else:
-            self.logger.warning("Could not retrieve backup exitnode cache, file does not exist!")
 
     def readd_bittorrent_peers(self) -> None:
         """
@@ -182,37 +196,50 @@ class TriblerTunnelCommunity(TunnelCommunity):
         # Monitor downloads with anonymous flag set, and build rendezvous/introduction points when needed.
         new_states = {}
         hops = {}
-        active_downloads_per_hop = {}
-        #  Ensure that we stay within the allowed number of circuits for the default hop count.
-        default_hops = self.settings.default_hops
-        if default_hops > 0:
-            active_downloads_per_hop[default_hops] = 0
+        ready: dict[int, bool] = {}
+        active_hashes: set[bytes] = set()
+        now = time.monotonic()
 
         for ds in dslist:
             download = ds.get_download()
-            # Metainfo downloads are alive for a short period, and don't warrant additional (e2e) circuit creation
-            if download.hidden is True:
-                continue
             hop_count = download.config.get_hops()
-            if hop_count > 0:
-                # Convert the real infohash to the infohash used for looking up introduction points
-                real_info_hash = download.get_def().infohash
+            if hop_count <= 0:
+                continue
+
+            real_info_hash = download.get_def().infohash
+            status = ds.get_status()
+            if download.hidden is not True:
                 info_hash = self.get_lookup_info_hash(real_info_hash)
                 hops[info_hash] = hop_count
-                new_states[info_hash] = ds.get_status()
+                new_states[info_hash] = status
 
-                active = [DownloadStatus.DOWNLOADING, DownloadStatus.SEEDING, DownloadStatus.METADATA]
-                if download.get_state().get_status() in active:
-                    active_downloads_per_hop[hop_count] = active_downloads_per_hop.get(hop_count, 0) + 1
+            if status not in (DownloadStatus.DOWNLOADING, DownloadStatus.SEEDING, DownloadStatus.METADATA):
+                continue
+            if hop_count not in ready:
+                ready[hop_count] = bool(self.count_circuits(hops=hop_count))
+            if not ready[hop_count]:
+                continue
 
-                    # Ugly work-around for the libtorrent DHT not making any requests
-                    # after a period of having no circuits
-                    if self.last_forced_announce.get(real_info_hash, 0) + 60 <= time.time() \
-                            and self.count_circuits(hops=hop_count) \
-                            and not ds.get_peer_list() \
-                            and self.settings.download_manager.has_session(hop_count):
-                        download.force_dht_announce()
-                        self.last_forced_announce[real_info_hash] = time.time()
+            active_hashes.add(real_info_hash)
+            if ds.lt_status and ds.lt_status.num_peers:
+                continue
+
+            # libtorrent may have tried to announce before the first circuit was ready.
+            last = self.last_forced_announce.get(real_info_hash)
+            if last is not None and now - last < ANNOUNCE_INTERVAL:
+                continue
+            if self.settings.download_manager.has_session(hop_count):
+                download.force_dht_announce()
+                if last is None:
+                    download.retry_failed_trackers()
+                self.last_forced_announce[real_info_hash] = now
+
+        for inactive in self.last_forced_announce.keys() - active_hashes:
+            del self.last_forced_announce[inactive]
+
+        # IPv8's normal walk stops at its peer target, even if all peers are relays.
+        if not all(ready.values()) and len(self.get_peers()) >= DEFAULT_PEER_TARGET:
+            self.exit_walk.take_step()
 
         self.monitor_hidden_swarms(new_states, hops)
         self.download_states = new_states
@@ -310,11 +337,16 @@ class TriblerTunnelCommunity(TunnelCommunity):
             # Starting from libtorrent 1.2.4 on Windows, listen_port() returns 0 if used in combination with a
             # SOCKS5 proxy. Therefore, on Windows, we resort to using ports received through listen_succeeded_alert.
             hops = download.config.get_hops()
-            lt_listen_interfaces = [k for k in self.settings.download_manager.listen_ports.get(hops)
-                                    if k != "127.0.0.1"]
-            lt_listen_port = (self.settings.download_manager.listen_ports.get(hops)[lt_listen_interfaces[0]]
-                              if lt_listen_interfaces else None)
-            lt_listen_port = lt_listen_port or self.settings.download_manager.get_session(hops).listen_port()
+            manager = self.settings.download_manager
+            ports = manager.listen_ports.get(hops, {})
+            lt_listen_port = next((port for ip, port in ports.items() if ip != "127.0.0.1" and port), None)
+            if not lt_listen_port:
+                session = manager.get_session(hops)
+                if not session.done() or session.cancelled() or session.exception():
+                    return
+                lt_listen_port = session.result().listen_port()
+                if not lt_listen_port:
+                    return
             self.engine.set_udp_associate_default_remote(("127.0.0.1", lt_listen_port), hops)
             self.engine.create_introduction_point(info_hash)
 

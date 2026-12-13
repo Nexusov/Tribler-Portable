@@ -21,7 +21,7 @@ import {XIcon} from "lucide-react";
 import {EasyTooltip} from "@/components/ui/tooltip";
 
 export const filterAll = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-export const filterDownloading = [3];
+export const filterDownloading = [StatusCode.DOWNLOADING, StatusCode.EXIT_NODES];
 export const filterCompleted = [4];
 export const filterActive = [0, 1, 2, 3, 4, 7, 8, 9, 10];
 export const filterInactive = [5, 6, 11];
@@ -102,9 +102,12 @@ const downloadColumns: ColumnDef<Download>[] = [
         accessorKey: "progress",
         header: getHeader("Status"),
         cell: ({row}) => {
-            let status = `${capitalize(row.original.status.replaceAll("_", " "))} ${Math.floor(
-                row.original.progress * 100
-            )}%`;
+            const {t} = useTranslation();
+            const label =
+                row.original.status_code === StatusCode.EXIT_NODES
+                    ? t("WaitingForExit", "Waiting for tunnel")
+                    : capitalize(row.original.status.replaceAll("_", " "));
+            let status = `${label} ${Math.floor(row.original.progress * 100)}%`;
             let progress = row.original.progress * 100;
             let color = "text-tribler";
 

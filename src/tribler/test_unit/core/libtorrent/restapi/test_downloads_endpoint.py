@@ -13,6 +13,7 @@ from ipv8.test.REST.rest_base import BodyCapture, MockRequest, response_to_bytes
 
 from tribler.core.libtorrent.download_manager.download import Download
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig
+from tribler.core.libtorrent.download_manager.download_state import DownloadStatus
 from tribler.core.libtorrent.download_manager.stream import Stream
 from tribler.core.libtorrent.restapi.downloads_endpoint import DownloadsEndpoint
 from tribler.core.libtorrent.torrentdef import TorrentDef
@@ -74,6 +75,28 @@ class TestDownloadsEndpoint(TestBase):
         self.download_manager.checkpoints_count = len(downloads)
         self.download_manager.checkpoints_loaded = len(downloads)
         self.download_manager.all_checkpoints_are_loaded = True
+
+    def test_wait_for_matching_exit_after_dht_timeout(self) -> None:
+        """A running libtorrent handle does not imply a usable anonymous route."""
+        download = Mock()
+        download.config.get_hops.return_value = 2
+        state = download.get_state.return_value
+        state.get_status.return_value = DownloadStatus.DOWNLOADING
+        state.lt_status.paused = False
+        state.lt_status.num_peers = 0
+        tunnel = Mock()
+        tunnel.count_circuits.return_value = 0
+        self.endpoint.tunnel_community = tunnel
+        self.assertEqual(self.endpoint._get_extended_status(download), DownloadStatus.EXIT_NODES)
+        tunnel.count_circuits.assert_called_with(hops=2)
+        tunnel.count_circuits.return_value = 1
+        self.assertEqual(self.endpoint._get_extended_status(download), DownloadStatus.DOWNLOADING)
+        tunnel.count_circuits.return_value = 0
+        state.lt_status.num_peers = 1
+        self.assertEqual(self.endpoint._get_extended_status(download), DownloadStatus.DOWNLOADING)
+        state.lt_status.paused = True
+        state.get_status.return_value = DownloadStatus.STOPPED
+        self.assertEqual(self.endpoint._get_extended_status(download), DownloadStatus.STOPPED)
 
     def create_mock_download(self) -> Download:
         """

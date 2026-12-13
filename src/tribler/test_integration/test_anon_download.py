@@ -221,6 +221,14 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
 
         return tdef.infohash
 
+    async def seeder_port(self) -> int:
+        """Read the listening port even if the manager missed the startup alert."""
+        seeder = await self.download_manager_seeder.get_session(0)
+        async with timeout(3):
+            while not (port := seeder.listen_port()):
+                await sleep(0.1)
+        return port
+
     async def start_anon_download(self, infohash: bytes) -> Download:
         """
         Start an anonymous download in the main Tribler session.
@@ -230,13 +238,7 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         download = await self.download_manager_downloader.start_download(tdef=FakeTDef(info_hash=infohash),
                                                                          config=config)
 
-        while not self.download_manager_seeder.listen_ports[0]:
-            await sleep(0.1)
-
-        self.overlay(DOWNLOADER).bittorrent_peers[download] = {
-            ("127.0.0.1", self.download_manager_seeder.listen_ports[0]["127.0.0.1"])
-        }
-
+        self.overlay(DOWNLOADER).bittorrent_peers[download] = {("127.0.0.1", await self.seeder_port())}
         return download
 
     async def test_no_direct_transfer_without_circuits(self) -> None:
@@ -293,10 +295,7 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         infohash = await self.start_seeding()
         manager = self.download_manager_downloader
         config = await self.add_mock_download_config(manager, 2)
-        seeder = await self.download_manager_seeder.get_session(0)
-        async with timeout(3):
-            while not (port := seeder.listen_port()):
-                await sleep(0.1)
+        port = await self.seeder_port()
         peer = IPv4Address("127.0.0.1").packed + port.to_bytes(2, "big")
         announced = Event()
 
