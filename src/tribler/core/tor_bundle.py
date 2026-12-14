@@ -121,7 +121,7 @@ def install(root: Path, stopping: Callable[[], bool] | None = None) -> None:
                 target.parent.mkdir(parents=True, exist_ok=True)
                 source = bundle.extractfile(entry)
                 if source is None:
-                    raise ValueError("Missing file contents in the Tor archive.")
+                    raise FileNotFoundError(entry.name)
                 with source, target.open("xb") as output:
                     shutil.copyfileobj(source, output)
         executable(stage).chmod(0o755)
