@@ -29,6 +29,7 @@ Use one portable profile per browser profile.
 On a new PC or path, Tribler can offer to allow incoming TCP and UDP connections on private and public networks.
 Choose **Yes** only if you trust the folder and want access on both network types. Windows may ask for administrator approval.
 Choose **No** to skip setup for this location. Windows can still display its own alert.
+If Windows already created rules and you have no recurring prompts, choose **No**.
 
 In `Maintenance.cmd`, choose **7** to check rules, **8** to set them up if Windows keeps asking, or **9** to remove
 the rules created by this copy before moving or deleting it. Existing Windows rules are left alone.

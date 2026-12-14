@@ -12,7 +12,7 @@ function Get-TriblerRulePrefix([string] $Program) {
 
 function Get-TriblerRuleState($Policy, [string] $Program, [string] $Prefix) {
     $profiles = $Policy.CurrentProfileTypes -band 6
-    $state = @{ Managed = 0; Blocked = $false; Covered = $false }
+    $state = @{ Managed = 0; Blocked = $false; Covered = $false; DialogOnly = $false }
     $tcp = $udp = 0
     foreach ($rule in $Policy.Rules) {
         if ($rule.ApplicationName -ne $Program -or $rule.Direction -ne 1) { continue }
@@ -26,6 +26,12 @@ function Get-TriblerRuleState($Policy, [string] $Program, [string] $Prefix) {
         if ($rule.Protocol -in 17, 256) { $udp = $udp -bor $rule.Profiles }
     }
     $state.Covered = $profiles -ne 0 -and ($tcp -band $udp -band $profiles) -eq $profiles
+    if ($state.Covered -and !$state.Managed -and !$state.Blocked) {
+        # COM exposes display names. Only the policy store distinguishes Windows dialog rules by ID.
+        $filters = @(Get-NetFirewallApplicationFilter -Program $Program -PolicyStore ActiveStore -ErrorAction SilentlyContinue |
+            Where-Object Program -eq $Program)
+        $state.DialogOnly = $filters.Count -gt 0 -and !($filters.InstanceID -notmatch '^(TCP|UDP) Query User\{')
+    }
     return $state
 }
 
@@ -94,11 +100,13 @@ function Invoke-TriblerFirewall([string] $Action, [string] $Program) {
         Write-Host $Program
         Write-Host "Rules managed by this copy: $($state.Managed)"
         if ($state.Blocked) { Write-Host 'An existing block rule takes priority.' }
+        elseif ($state.DialogOnly) { Write-Host 'Only Windows dialog rules found. Choose 8 if Windows keeps asking.' }
         elseif ($state.Covered) { Write-Host 'TCP and UDP rules found for the current network.' }
         else { Write-Host 'No matching pair of TCP and UDP rules for the current network.' }
         return 0
     }
-    if ($auto -and ($state.Covered -or $state.Blocked -or !($policy.CurrentProfileTypes -band 6))) { return 0 }
+    if ($auto -and ($state.Blocked -or !($policy.CurrentProfileTypes -band 6))) { return 0 }
+    if ($auto -and $state.Covered -and !$state.DialogOnly) { return 0 }
     if ($remove -and !$state.Managed) {
         Write-Host 'This copy has no rules to remove.'
         return 0
@@ -111,6 +119,8 @@ function Invoke-TriblerFirewall([string] $Action, [string] $Program) {
 
     $question = if ($remove) {
         "Remove the Windows Firewall rules created by Tribler Portable for this path?"
+    } elseif ($state.DialogOnly) {
+        "Windows already has automatic rules. If it keeps asking, add explicit rules for incoming TCP and UDP on private and public networks?"
     } else {
         "Allow incoming TCP and UDP connections on private and public networks for this copy?"
     }

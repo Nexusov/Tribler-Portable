@@ -57,3 +57,15 @@ if (!(Get-TriblerRuleState $policy $program $prefix).Blocked) { throw 'Block ign
 if ((Invoke-TriblerFirewall FirewallOffer $program) -ne 0) { throw 'Prompt despite existing block' }
 Request-TriblerRuleChange $program $prefix $true
 if ($rules.Count -ne 1 -or $rules[0].Name -ne 'Other') { throw 'Foreign rule affected' }
+
+# The Windows access dialog can keep reusing its own pair and prompting at each launch.
+function Get-NetFirewallApplicationFilter {
+    param($Program, $PolicyStore)
+    foreach ($id in $filterIds) { @{ Program = $Program; InstanceID = $id } }
+}
+$rules[0].Action = 1
+$rules.Add([pscustomobject]@{Name='Other'; Direction=1; ApplicationName=$program; Protocol=17; Profiles=6; Action=1; Enabled=$true})
+$filterIds = @("TCP Query User{A}$program", "UDP Query User{B}$program")
+if ((Invoke-TriblerFirewall FirewallOffer $program) -ne 10) { throw 'Missing repair offer for Windows dialog rules' }
+$filterIds += @('Manual-in-TCP', 'Manual-in-UDP')
+if ((Invoke-TriblerFirewall FirewallOffer $program) -ne 0) { throw 'Prompt despite manual rules' }
