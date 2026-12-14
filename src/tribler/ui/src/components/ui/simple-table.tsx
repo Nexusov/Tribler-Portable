@@ -13,6 +13,7 @@ import {
 import type {
     ColumnDef,
     Row,
+    RowData,
     PaginationState,
     RowSelectionState,
     ColumnFiltersState,
@@ -56,7 +57,7 @@ import {XIcon} from "lucide-react";
 import {Label} from "./label";
 import {Input} from "./input";
 
-declare module "@tanstack/table-core/build/lib/types" {
+declare module "@tanstack/react-table" {
     export interface ColumnMeta<TData extends RowData, TValue> {
         hide_by_default: boolean;
     }
