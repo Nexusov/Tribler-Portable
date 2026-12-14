@@ -30,7 +30,7 @@
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-table": "^8.21.3",
     "@tanstack/react-virtual": "^3.14.34",
-    "@types/video.js": "^7.3.58",
+    "@videojs/react": "^10.9.0",
     "axios": "^1.22.0",
     "bloomfilter": "1.2.0",
     "class-variance-authority": "^0.7.1",
@@ -50,8 +50,7 @@
     "react-router-dom": "^7.18.7",
     "recharts": "^3.11.3",
     "tailwind-merge": "^3.7.3",
-    "tailwindcss-animate": "^1.0.7",
-    "video.js": "^8.22.0"
+    "tailwindcss-animate": "^1.0.7"
   },
   "devDependencies": {
     "@radix-ui/react-radio-group": "^1.5.4",

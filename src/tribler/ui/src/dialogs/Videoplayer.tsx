@@ -1,8 +1,8 @@
 import type {DialogProps} from "@radix-ui/react-dialog";
-import {useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
-import videojs from "video.js";
-import "video.js/dist/video-js.css";
+import {Video, VideoPlayer, VideoSkin} from "@videojs/react/video";
+import "@videojs/react/video/skin.css";
 import {Check, ChevronsUpDown} from "lucide-react";
 import {Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle} from "@/components/ui/dialog";
 import {Popover, PopoverContent, PopoverTrigger} from "@/components/ui/popover";
@@ -160,32 +160,30 @@ export function VideoDialog({download, ...props}: VideoDialogProps) {
 }
 
 export function VideoJS({src}: {src: string}) {
-    const videoRef = useRef<HTMLDivElement>(null);
+    const attachStream = useCallback(
+        (video: HTMLVideoElement | null) => {
+            if (!video) {
+                return;
+            }
 
-    useEffect(() => {
-        const container = videoRef.current;
+            video.src = src;
 
-        if (!container) {
-            return;
-        }
+            return () => {
+                // Abort the HTTP request so the server can release the FFmpeg process.
+                video.removeAttribute("src");
+                video.load();
+            };
+        },
+        [src]
+    );
 
-        const element = document.createElement("video-js");
-        element.classList.add("vjs-big-play-centered");
-        container.appendChild(element);
-        const player = videojs(element, {
-            autoplay: "play",
-            controls: true,
-            responsive: true,
-            fluid: true,
-            experimentalSvgIcons: true,
-            bigPlayButton: false,
-            sources: [{src, type: "video/mp4"}],
-        });
-
-        return () => player.dispose();
-    }, [src]);
-
-    return <div data-vjs-player ref={videoRef} className="min-w-0" />;
+    return (
+        <VideoPlayer key={src}>
+            <VideoSkin className="aspect-video min-w-0">
+                <Video ref={attachStream} autoPlay playsInline />
+            </VideoSkin>
+        </VideoPlayer>
+    );
 }
 
 export default VideoJS;
