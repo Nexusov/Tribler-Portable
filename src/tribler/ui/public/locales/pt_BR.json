@@ -10,7 +10,7 @@
     "About": "Sobre",
     "PortableAbout": {
         "intro": "Um fork não oficial do <project>Tribler</project>.",
-        "features": "Funciona sem instalação, guarda seu perfil na pasta do aplicativo e se atualiza nessa mesma pasta. Se o GitHub estiver inacessível, as atualizações podem ser baixadas pelo Tor.",
+        "features": "Funciona sem instalação, guarda seu perfil na pasta do aplicativo e se atualiza nessa mesma pasta. Se o GitHub estiver inacessível, as atualizações podem ser baixadas pelo Tor. As configurações são salvas automaticamente e você pode exigir o uso de túneis do Tribler para baixar e semear todos os torrents.",
         "fork": "Tribler Portable no GitHub",
         "upstream": "Repositório oficial do Tribler",
         "author": "Autor do fork"

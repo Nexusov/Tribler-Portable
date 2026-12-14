@@ -10,7 +10,7 @@
     "About": "关于",
     "PortableAbout": {
         "intro": "<project>Tribler</project> 的非官方分支。",
-        "features": "无需安装，用户配置保存在程序文件夹中，可在原目录更新。无法直接访问 GitHub 时，可通过 Tor 下载更新。",
+        "features": "无需安装，用户配置保存在程序文件夹中，可在原目录更新。无法直接访问 GitHub 时，可通过 Tor 下载更新。设置自动保存，还可要求所有下载和做种都通过 Tribler 隧道进行。",
         "fork": "Tribler Portable 的 GitHub 仓库",
         "upstream": "Tribler 官方仓库",
         "author": "分支作者"
