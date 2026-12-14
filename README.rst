@@ -4,9 +4,7 @@ Tribler Portable
 Run Tribler from a writable folder without installing Python.
 This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_.
 
-`Windows x64 ZIP <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.1.2/Tribler-Portable-1.1.2-win-x64.zip>`_ ·
-`Linux x86_64 tar.gz <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.1.2/Tribler-Portable-1.1.2-linux-x86_64.tar.gz>`_ ·
-`Release notes and checksums <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.2>`_
+`Download <https://github.com/Nexusov/Tribler-Portable/releases>`
 
 Quick start
 -----------
