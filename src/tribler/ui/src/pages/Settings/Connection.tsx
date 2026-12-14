@@ -2,30 +2,8 @@ import {Checkbox} from "@/components/ui/checkbox";
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue} from "@/components/ui/select";
-import {Settings} from "@/models/settings.model";
-import {triblerService} from "@/services/tribler.service";
-import {isErrorDict} from "@/services/reporting";
-import {useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
-import toast from "react-hot-toast";
-import SaveButton from "./SaveButton";
-
-function validAddress(address: string, ipv6: boolean) {
-    if (!address) {
-        return true;
-    }
-
-    if (!ipv6) {
-        const octets = address.split(".");
-        return octets.length === 4 && octets.every((value) => /^(0|[1-9]\d{0,2})$/.test(value) && Number(value) <= 255);
-    }
-
-    try {
-        return /^[\da-f:.]+$/i.test(address) && new URL("http://[" + address + "]/").hostname.startsWith("[");
-    } catch {
-        return false;
-    }
-}
+import {useSettings} from "./useSettings";
 
 function injectOrUpdateIPv8If(
     entry: string,
@@ -61,23 +39,10 @@ function injectOrUpdateIPv8If(
 
 export default function Connection() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
-
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-            }
-        })();
-    }, []);
+    const {settings, setSettings, editSettings, flush} = useSettings();
 
     return (
-        <div className="p-5 w-full">
+        <div onBlur={flush} className="p-5 w-full">
             <div className="grid grid-cols-2 gap-2 items-center">
                 <div className="pb-2 font-semibold col-span-2">{t("P2PSettings")}</div>
 
@@ -87,20 +52,10 @@ export default function Connection() {
                 <Input
                     id="ipv8_ipv4"
                     placeholder="0.0.0.0"
-                    value={
-                        (
-                            settings?.ipv8?.interfaces || [
-                                {
-                                    interface: "UDPIPv4",
-                                    ip: "",
-                                    port: 0,
-                                },
-                            ]
-                        ).filter((e) => e.interface == "UDPIPv4")?.[0]?.ip
-                    }
+                    value={settings?.ipv8?.interfaces?.find((item) => item.interface === "UDPIPv4")?.ip ?? ""}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 ipv8: {
                                     ...settings.ipv8,
@@ -121,20 +76,10 @@ export default function Connection() {
                 <Input
                     id="ipv8_ipv6"
                     placeholder="::"
-                    value={
-                        (
-                            settings?.ipv8?.interfaces || [
-                                {
-                                    interface: "UDPIPv6",
-                                    ip: "",
-                                    port: 0,
-                                },
-                            ]
-                        ).filter((e) => e.interface == "UDPIPv6")?.[0]?.ip
-                    }
+                    value={settings?.ipv8?.interfaces?.find((item) => item.interface === "UDPIPv6")?.ip ?? ""}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 ipv8: {
                                     ...settings.ipv8,
@@ -190,12 +135,14 @@ export default function Connection() {
                     value={(settings?.libtorrent?.proxy_server || ":").split(":")[0]}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
                                     proxy_server:
-                                        event.target.value + ":" + settings.libtorrent.proxy_server.split(":")[1],
+                                        event.target.value +
+                                        ":" +
+                                        (settings.libtorrent.proxy_server.split(":")[1] ?? ""),
                                 },
                             });
                         }
@@ -207,10 +154,10 @@ export default function Connection() {
                 </Label>
                 <Input
                     id="proxy_port"
-                    value={(settings?.libtorrent?.proxy_server || ":").split(":")[1]}
+                    value={(settings?.libtorrent?.proxy_server || ":").split(":")[1] ?? ""}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -230,11 +177,12 @@ export default function Connection() {
                     value={(settings?.libtorrent?.proxy_auth || ":").split(":")[0]}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
-                                    proxy_auth: event.target.value + ":" + settings.libtorrent.proxy_auth.split(":")[1],
+                                    proxy_auth:
+                                        event.target.value + ":" + (settings.libtorrent.proxy_auth.split(":")[1] ?? ""),
                                 },
                             });
                         }
@@ -247,10 +195,10 @@ export default function Connection() {
                 <Input
                     id="proxy_pass"
                     type="password"
-                    value={(settings?.libtorrent?.proxy_auth || ":").split(":")[1]}
+                    value={(settings?.libtorrent?.proxy_auth || ":").split(":")[1] ?? ""}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -266,7 +214,7 @@ export default function Connection() {
                 <p className="col-span-2 text-sm text-muted-foreground">
                     {t(
                         "DirectBindings",
-                        "Direct transfers only. Leave IPv6 blank to disable it. Port 0 selects a free port. Restart after saving."
+                        "Direct transfers only. Leave IPv6 blank to disable it. Port 0 selects a free port. Restart Tribler to apply changes."
                     )}
                 </p>
                 {(["IPv4", "IPv6"] as const).map((family) => {
@@ -283,7 +231,7 @@ export default function Connection() {
                                     value={settings?.libtorrent[address] ?? ""}
                                     onChange={({target}) => {
                                         if (settings) {
-                                            setSettings({
+                                            editSettings({
                                                 ...settings,
                                                 libtorrent: {...settings.libtorrent, [address]: target.value.trim()},
                                             });
@@ -303,7 +251,7 @@ export default function Connection() {
                                     value={settings?.libtorrent[port] ?? 0}
                                     onChange={({target}) => {
                                         if (settings) {
-                                            setSettings({
+                                            editSettings({
                                                 ...settings,
                                                 libtorrent: {...settings.libtorrent, [port]: Number(target.value)},
                                             });
@@ -344,7 +292,7 @@ export default function Connection() {
                     value={settings?.libtorrent ? settings.libtorrent.max_connections_download : 0}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -391,7 +339,7 @@ export default function Connection() {
                     value={settings?.libtorrent ? settings?.libtorrent?.max_concurrent_http_announces : 50}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -411,37 +359,6 @@ export default function Connection() {
                     </Label>
                 )}
             </div>
-
-            <SaveButton
-                onClick={async () => {
-                    if (!settings) {
-                        throw new Error(t("ToastErrorGetSettings"));
-                    }
-
-                    const {libtorrent, ipv8} = settings;
-                    const {port, port_v6 = 0, listen_interface, listen_interface_v6 = ""} = libtorrent;
-                    const invalidPort = [port, port_v6].some(
-                        (value) => !Number.isInteger(value) || value < 0 || value > 65535
-                    );
-                    if (
-                        invalidPort ||
-                        (!listen_interface && !listen_interface_v6) ||
-                        !validAddress(listen_interface, false) ||
-                        !validAddress(listen_interface_v6, true)
-                    ) {
-                        throw new Error(t("InvalidBinding", "Check addresses and ports."));
-                    }
-
-                    const response = await triblerService.setSettings({libtorrent, ipv8});
-                    if (response === undefined) {
-                        throw new Error(t("ToastErrorGenNetworkErr"));
-                    }
-
-                    if (isErrorDict(response)) {
-                        throw new Error(response.error.message);
-                    }
-                }}
-            />
         </div>
     );
 }

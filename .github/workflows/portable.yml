@@ -39,6 +39,7 @@ jobs:
         working-directory: src/tribler/ui
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
+          node --experimental-strip-types --test tests/autosave.test.mjs
           npm run build
       - name: Fetch upstream Windows package
         run: Invoke-WebRequest https://github.com/Tribler/tribler/releases/download/v8.4.3/Tribler_8.4.3_x64.exe -OutFile Tribler_8.4.3_x64.exe

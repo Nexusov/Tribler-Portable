@@ -38,7 +38,8 @@ Rules stay on the PC and apply to the executable path. Keep the folder private.
 ## Require tunnels for downloads and seeding
 
 This option is off by default. In **Settings → Anonymity**, enable **Require tunnels for all downloads and seeding**.
-Click **Save**, choose **Shutdown** and restart. The Downloads page confirms when the setting is active.
+Settings save automatically. Choose **Shutdown** and restart to activate this setting.
+The Downloads page confirms when it is active.
 
 **Finding exits** means no BitTorrent exit is known. **Building tunnel** means an exit is known and the route is pending.
 The exit counter shows candidates, not a guarantee of connectivity.

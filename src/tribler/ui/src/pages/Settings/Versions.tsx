@@ -3,13 +3,12 @@ import toast from "react-hot-toast";
 import {Button} from "@/components/ui/button";
 import {Checkbox} from "@/components/ui/checkbox";
 import {Label} from "@/components/ui/label";
-import {Settings} from "@/models/settings.model";
 import {triblerService} from "@/services/tribler.service";
 import {isErrorDict} from "@/services/reporting";
 import {useInterval} from "@/hooks/useInterval";
 import {useTranslation} from "react-i18next";
 import {RefreshCw} from "lucide-react";
-import SaveButton from "./SaveButton";
+import {useSettings} from "./useSettings";
 
 import {portableVersion} from "@/config/app";
 
@@ -43,20 +42,7 @@ export default function Versions() {
 
 function InstalledVersions() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
-
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-            }
-        })();
-    }, []);
+    const {settings, setSettings} = useSettings();
 
     const initStateRef = useRef<number>(0);
     const [version, setVersion] = useState<string | undefined>();
@@ -261,18 +247,6 @@ function InstalledVersions() {
                         }
                     })}
             </div>
-            <SaveButton
-                onClick={async () => {
-                    if (settings) {
-                        const response = await triblerService.setSettings(settings);
-                        if (response === undefined) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
-                        }
-                    }
-                }}
-            />
         </div>
     );
 }

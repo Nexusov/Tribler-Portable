@@ -1,30 +1,12 @@
-import SaveButton from "./SaveButton";
-import toast from "react-hot-toast";
+import {useSettings} from "./useSettings";
 import {Slider} from "@/components/ui/slider";
 import {Checkbox} from "@/components/ui/checkbox";
-import {Settings} from "@/models/settings.model";
-import {triblerService} from "@/services/tribler.service";
-import {isErrorDict} from "@/services/reporting";
-import {useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
 
 export default function Anonimity() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
+    const {settings, setSettings} = useSettings();
     const defaults = settings?.libtorrent.download_defaults;
-
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-            }
-        })();
-    }, []);
 
     function hopsToString(hops: number | undefined) {
         switch (hops) {
@@ -116,24 +98,10 @@ export default function Anonimity() {
                 <p id="strict-help" className="mb-3 text-sm text-muted-foreground">
                     {t(
                         "StrictHelp",
-                        "Blocks direct transfers and HTTP torrent imports. Direct tasks stay saved. Save and restart Tribler to apply."
+                        "Blocks direct transfers and HTTP torrent imports. Direct tasks stay saved. Restart Tribler to apply."
                     )}
                 </p>
             </div>
-            <SaveButton
-                onClick={async () => {
-                    if (settings) {
-                        const response = await triblerService.setSettings({libtorrent: settings.libtorrent});
-                        if (response === undefined) {
-                            throw new Error(t("ToastErrorGenNetworkErr"));
-                        }
-
-                        if (isErrorDict(response)) {
-                            throw new Error(response.error.message);
-                        }
-                    }
-                }}
-            />
         </div>
     );
 }

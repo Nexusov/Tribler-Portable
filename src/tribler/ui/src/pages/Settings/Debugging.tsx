@@ -1,28 +1,10 @@
 import {Checkbox} from "@/components/ui/checkbox";
-import {Settings} from "@/models/settings.model";
-import {triblerService} from "@/services/tribler.service";
-import {isErrorDict} from "@/services/reporting";
-import {useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
-import toast from "react-hot-toast";
-import SaveButton from "./SaveButton";
+import {useSettings} from "./useSettings";
 
 export default function Debugging() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
-
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-            }
-        })();
-    }, []);
+    const {settings, setSettings} = useSettings();
 
     return (
         <div className="p-6">
@@ -48,21 +30,6 @@ export default function Debugging() {
                     {t("EnableDevMode")}
                 </label>
             </div>
-
-            <SaveButton
-                onClick={async () => {
-                    if (settings) {
-                        const response = await triblerService.setSettings(settings);
-                        if (response === undefined) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
-                        } else {
-                            window.location.reload();
-                        }
-                    }
-                }}
-            />
         </div>
     );
 }

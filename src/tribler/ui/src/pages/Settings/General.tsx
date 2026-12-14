@@ -1,13 +1,10 @@
 import {PathInput} from "@/components/path-input";
 import {Checkbox} from "@/components/ui/checkbox";
 import {Label} from "@/components/ui/label";
-import {AutoManageSettings, Settings} from "@/models/settings.model";
-import {triblerService} from "@/services/tribler.service";
-import {isErrorDict} from "@/services/reporting";
-import {useEffect, useState} from "react";
+import {AutoManageSettings} from "@/models/settings.model";
+import {useState} from "react";
 import {useTranslation} from "react-i18next";
-import toast from "react-hot-toast";
-import SaveButton from "./SaveButton";
+import {useSettings} from "./useSettings";
 import {Input} from "@/components/ui/input";
 import {Textarea} from "@/components/ui/textarea";
 
@@ -51,25 +48,12 @@ const autoManageOptions = [
 
 export default function General() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
-    const [moveCompleted, setMoveCompleted] = useState<boolean>(false);
-
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-                setMoveCompleted((response?.libtorrent?.download_defaults?.completed_dir || "").length > 0);
-            }
-        })();
-    }, []);
+    const {settings, setSettings, editSettings, flush} = useSettings();
+    const [choosingTarget, setChoosingTarget] = useState(false);
+    const moveCompleted = choosingTarget || !!settings?.libtorrent.download_defaults.completed_dir;
 
     return (
-        <div className="p-5 w-full">
+        <div onBlur={flush} className="p-5 w-full">
             <div className="pb-2 font-semibold">{t("WebServerSettings")}</div>
             <div className="py-2 flex items-center">
                 <Label htmlFor="http_port" className="whitespace-nowrap pr-5">
@@ -84,7 +68,7 @@ export default function General() {
                     value={settings?.api ? settings?.api?.http_port : 0}
                     onChange={(event) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 api: {
                                     ...settings.api,
@@ -106,7 +90,7 @@ export default function General() {
                     path={settings?.libtorrent?.download_defaults?.saveas}
                     onPathChange={(path) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -129,7 +113,7 @@ export default function General() {
                     directory={false}
                     onPathChange={(path) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -151,7 +135,7 @@ export default function General() {
                     path={settings?.libtorrent?.download_defaults?.torrent_folder}
                     onPathChange={(path) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -170,7 +154,22 @@ export default function General() {
                     <Checkbox
                         checked={moveCompleted}
                         id="move_completed"
-                        onCheckedChange={(value) => setMoveCompleted(value === true)}
+                        onCheckedChange={(value) => {
+                            setChoosingTarget(value === true);
+
+                            if (settings && !value) {
+                                setSettings({
+                                    ...settings,
+                                    libtorrent: {
+                                        ...settings.libtorrent,
+                                        download_defaults: {
+                                            ...settings.libtorrent.download_defaults,
+                                            completed_dir: "",
+                                        },
+                                    },
+                                });
+                            }
+                        }}
                     />
                     <label
                         htmlFor="move_completed"
@@ -182,8 +181,10 @@ export default function General() {
                     disabled={!moveCompleted}
                     path={settings?.libtorrent?.download_defaults?.completed_dir}
                     onPathChange={(path) => {
+                        setChoosingTarget(!path);
+
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 libtorrent: {
                                     ...settings.libtorrent,
@@ -396,14 +397,14 @@ export default function General() {
                                         id={option.settingsKey}
                                         value={
                                             settings
-                                                ? settings?.libtorrent[
+                                                ? (settings?.libtorrent[
                                                       option.settingsKey as keyof AutoManageSettings
-                                                  ] || option.default
+                                                  ] ?? option.default)
                                                 : ""
                                         }
                                         onChange={(event) => {
                                             if (settings) {
-                                                setSettings({
+                                                editSettings({
                                                     ...settings,
                                                     libtorrent: {
                                                         ...settings.libtorrent,
@@ -451,7 +452,7 @@ export default function General() {
                     path={settings?.watch_folder?.directory}
                     onPathChange={(path) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 watch_folder: {
                                     ...settings.watch_folder,
@@ -468,16 +469,16 @@ export default function General() {
                     {"RSS:"}
                 </Label>
                 <Textarea
-                    defaultValue={settings?.rss?.urls?.join?.("\n") ?? ""}
+                    id="rss"
+                    value={settings?.rss?.urls?.join?.("\n") ?? ""}
                     onChange={(elem) => {
-                        var urls = elem.target.value.split("\n");
+                        const urls = elem.target.value.split("\n");
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 rss: {
                                     ...settings.rss,
-                                    urls: urls,
-                                    enabled: !!urls,
+                                    urls,
                                 },
                             });
                         }
@@ -516,7 +517,7 @@ export default function General() {
                     disabled={settings?.tray_icon_color === undefined || settings?.tray_icon_color == ""}
                     onChange={(evt) => {
                         if (settings) {
-                            setSettings({
+                            editSettings({
                                 ...settings,
                                 tray_icon_color: evt.target.value,
                             });
@@ -542,31 +543,6 @@ export default function General() {
                     }}
                 />
             </div>
-
-            <SaveButton
-                onClick={async () => {
-                    if (settings) {
-                        triblerService.updateRSS(settings.rss?.urls ? settings.rss.urls : []);
-                        const response = await triblerService.setSettings({
-                            ...settings,
-                            libtorrent: {
-                                ...settings.libtorrent,
-                                download_defaults: {
-                                    ...settings.libtorrent.download_defaults,
-                                    completed_dir: moveCompleted
-                                        ? settings.libtorrent.download_defaults.completed_dir
-                                        : "",
-                                },
-                            },
-                        });
-                        if (response === undefined) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
-                        }
-                    }
-                }}
-            />
         </div>
     );
 }

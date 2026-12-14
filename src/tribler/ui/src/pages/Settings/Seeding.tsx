@@ -1,33 +1,15 @@
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {RadioGroup, RadioGroupItem} from "@/components/ui/radiogroup";
-import {Settings} from "@/models/settings.model";
-import {triblerService} from "@/services/tribler.service";
-import {isErrorDict} from "@/services/reporting";
-import {useEffect, useState} from "react";
 import {useTranslation} from "react-i18next";
-import toast from "react-hot-toast";
-import SaveButton from "./SaveButton";
+import {useSettings} from "./useSettings";
 
 export default function Seeding() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
-
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-            }
-        })();
-    }, []);
+    const {settings, setSettings, editSettings, flush} = useSettings();
 
     return (
-        <div className="p-6 w-full">
+        <div onBlur={flush} className="p-6 w-full">
             <RadioGroup
                 value={settings?.libtorrent?.download_defaults?.seeding_mode || "forever"}
                 onValueChange={(value) => {
@@ -59,7 +41,7 @@ export default function Seeding() {
                         }
                         onChange={(event) => {
                             if (settings) {
-                                setSettings({
+                                editSettings({
                                     ...settings,
                                     libtorrent: {
                                         ...settings.libtorrent,
@@ -91,7 +73,7 @@ export default function Seeding() {
                         }
                         onChange={(event) => {
                             if (settings) {
-                                setSettings({
+                                editSettings({
                                     ...settings,
                                     libtorrent: {
                                         ...settings.libtorrent,
@@ -111,19 +93,6 @@ export default function Seeding() {
                 </div>
             </RadioGroup>
             <p className="text-xs pt-2 pb-4 text-muted-foreground">{t("SeedingNote")}</p>
-
-            <SaveButton
-                onClick={async () => {
-                    if (settings) {
-                        const response = await triblerService.setSettings(settings);
-                        if (response === undefined) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
-                        }
-                    }
-                }}
-            />
         </div>
     );
 }

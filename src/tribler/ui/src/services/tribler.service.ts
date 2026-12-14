@@ -461,8 +461,13 @@ export class TriblerService {
 
     async setSettings(settings: Partial<Settings>): Promise<undefined | ErrorDict | boolean> {
         try {
-            this.guiSettings = {...this.guiSettings, ...settings?.ui};
-            return (await this.http.post("/settings", settings)).data.modified;
+            const {modified} = (await this.http.post("/settings", settings)).data;
+
+            if (modified && settings.ui) {
+                this.guiSettings = {...this.guiSettings, ...settings.ui};
+            }
+
+            return modified;
         } catch (error) {
             return formatAxiosError(error as Error | AxiosError);
         }

@@ -4,13 +4,10 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Slider} from "@/components/ui/slider";
 import {Settings} from "@/models/settings.model";
-import {triblerService} from "@/services/tribler.service";
-import {isErrorDict} from "@/services/reporting";
-import {useEffect, useRef, useState} from "react";
+import {useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import toast from "react-hot-toast";
-import SaveButton from "./SaveButton";
-import {formatBytes} from "@/lib/utils";
+import {useSettings} from "./useSettings";
+import {cn, formatBytes} from "@/lib/utils";
 
 import {
     CartesianGrid,
@@ -51,98 +48,95 @@ function getRateLimitsFor(settings: Settings, hops: string) {
     return initChartData();
 }
 
-function formatRateLimits(data: {[key: string]: AdvancedRateLimit[]} | null) {
-    let out: {[key: string]: string} = {};
-    for (const key in data) {
-        out[key] = JSON.stringify(data[key].map((e) => [e.rate_up, e.rate_down]));
-    }
-    return out;
-}
-
 export default function Bandwith() {
     const {t} = useTranslation();
-    const [settings, setSettings] = useState<Settings>();
-    const [data, setData] = useState<{[key: string]: AdvancedRateLimit[]} | null>(null);
+    const {settings, setSettings, editSettings, flush} = useSettings();
+
     const [hops, setHops] = useState<number>(0);
     const lineChart = useRef<any>(null);
-    const accordion = useRef<HTMLDivElement>(null);
+    const data = settings && getRateLimitsFor(settings, String(hops));
     const [uploadSelected, setUploadSelected] = useState<boolean>(true);
     const [mouseDown, setMouseDown] = useState<boolean>(false);
 
     const hopsTranslations = [t("Metadata"), t("ZeroHops"), t("OneHop"), t("TwoHops"), t("ThreeHops")];
 
-    useEffect(() => {
-        (async () => {
-            const response = await triblerService.getSettings();
-            if (response === undefined) {
-                toast.error(`${t("ToastErrorGetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                toast.error(`${t("ToastErrorGetSettings")} ${response.error.message}`);
-            } else {
-                setSettings(response);
-                setData({
-                    "-1": getRateLimitsFor(response, "-1"),
-                    "0": getRateLimitsFor(response, "0"),
-                    "1": getRateLimitsFor(response, "1"),
-                    "2": getRateLimitsFor(response, "2"),
-                    "3": getRateLimitsFor(response, "3"),
-                });
-                if (response?.libtorrent?.use_advanced_rate_limits && accordion.current) {
-                    accordion.current.classList.add("renderadvanced");
-                }
-            }
-        })();
-    }, []);
+    function updateRates(value: number | null, time?: number) {
+        if (!settings || !data) {
+            return;
+        }
+
+        const rates = data.map((item) => {
+            const update = time === undefined || item.time === time;
+            return [
+                update && uploadSelected ? value : item.rate_up,
+                update && !uploadSelected ? value : item.rate_down,
+            ];
+        });
+        const update = time === undefined ? setSettings : editSettings;
+        update({
+            ...settings,
+            libtorrent: {
+                ...settings.libtorrent,
+                advanced_rate_limits: {
+                    ...settings.libtorrent.advanced_rate_limits,
+                    [hops]: JSON.stringify(rates),
+                },
+            },
+        });
+    }
 
     function handleEvent(event: React.MouseEvent<Element, MouseEvent>) {
-        let chart = lineChart.current;
-        if (chart === null || data === null) return;
-        if (mouseDown || event.type == "mousedown") {
+        const chart = lineChart.current;
+
+        if (!chart || typeof chart.state.activeLabel !== "number") {
+            return;
+        }
+
+        if (mouseDown || event.type === "mousedown") {
             const drawAreaHeight = chart.state.prevHeight - chart.state.offset.top - chart.state.offset.bottom;
             const pressedValue =
                 (chart.state.yAxisMap[0].domain[1] *
                     (drawAreaHeight - chart.state.activeCoordinate.y + chart.props.margin.top - 1)) /
                 drawAreaHeight;
-            const newValue = event.buttons == 2 ? null : Math.max(1, Math.floor(pressedValue));
-            const hopsKey = `${hops}`;
-            setData({
-                ...data,
-                [hopsKey]: data[hopsKey].map((e) => {
-                    return {
-                        time: e.time,
-                        rate_up: uploadSelected && e.time == chart.state.activeLabel ? newValue : e.rate_up,
-                        rate_down: !uploadSelected && e.time == chart.state.activeLabel ? newValue : e.rate_down,
-                    };
-                }),
-            });
+            const newValue = event.buttons === 2 ? null : Math.max(1, Math.floor(pressedValue));
+            updateRates(newValue, chart.state.activeLabel);
         }
     }
 
     function toggleAdvancedSettings() {
-        if (accordion.current !== null) accordion.current.classList.toggle("renderadvanced");
         if (settings) {
-            let mode = !(settings?.libtorrent?.use_advanced_rate_limits || false);
+            const mode = !settings.libtorrent.use_advanced_rate_limits;
+            const limits = {...settings.libtorrent.advanced_rate_limits};
+
+            if (mode) {
+                // Older profiles can be missing a schedule, especially for three hops.
+                for (const key of ["-1", "0", "1", "2", "3"]) {
+                    limits[key] ??= JSON.stringify(initChartData().map(() => [null, null]));
+                }
+            }
+
             setSettings({
                 ...settings,
                 libtorrent: {
                     ...settings.libtorrent,
                     use_advanced_rate_limits: mode,
+                    advanced_rate_limits: limits,
                 },
             });
         }
     }
 
     return (
-        <div className="p-6 w-full">
-            <div ref={accordion} id="accordion" className="group">
+        <div onBlur={flush} className="p-6 w-full">
+            <div
+                id="accordion"
+                className={cn("group", settings?.libtorrent.use_advanced_rate_limits && "renderadvanced")}>
                 <div className="rounded-t-lg border group-[.renderadvanced]:border-[#c96155] group-[:not(.renderadvanced)]:border-[#62c955] group-[.renderadvanced]:bg-muted group-[.renderadvanced]:text-muted-foreground inset-shadow-xs group-[:not(.renderadvanced)]:inset-shadow-[#62c955]">
                     <h2>
                         <button
                             className="relative flex w-full items-center border-0 px-5 py-4 text-left transition [overflow-anchor:none]"
                             type="button"
-                            onClick={(e) => {
-                                toggleAdvancedSettings();
-                            }}>
+                            onClick={toggleAdvancedSettings}>
                             <Icons.checkmark className="group-[.renderadvanced]:opacity-0 group-[:not(.renderadvanced)]:opacity-100 mr-4 transition-opacity duration-200 " />
                             <Icons.redcross className="group-[:not(.renderadvanced)]:opacity-0 group-[.renderadvanced]:opacity-100 absolute left-5 transition-opacity duration-200 " />
                             {t("SimpleSettings")}
@@ -175,7 +169,7 @@ export default function Bandwith() {
                                 value={settings?.libtorrent ? settings?.libtorrent?.max_upload_rate / 1024 : 0}
                                 onChange={(event) => {
                                     if (settings) {
-                                        setSettings({
+                                        editSettings({
                                             ...settings,
                                             libtorrent: {
                                                 ...settings.libtorrent,
@@ -198,7 +192,7 @@ export default function Bandwith() {
                                 value={settings?.libtorrent ? settings?.libtorrent?.max_download_rate / 1024 : 0}
                                 onChange={(event) => {
                                     if (settings) {
-                                        setSettings({
+                                        editSettings({
                                             ...settings,
                                             libtorrent: {
                                                 ...settings.libtorrent,
@@ -221,9 +215,7 @@ export default function Bandwith() {
                         <button
                             className="relative flex w-full items-center border-0 px-5 py-4 text-left transition [overflow-anchor:none]"
                             type="button"
-                            onClick={(e) => {
-                                toggleAdvancedSettings();
-                            }}>
+                            onClick={toggleAdvancedSettings}>
                             <Icons.checkmark className="group-[.renderadvanced]:opacity-100 group-[:not(.renderadvanced)]:opacity-0 mr-4 transition-opacity delay-100 duration-200 " />
                             <Icons.redcross className="group-[:not(.renderadvanced)]:opacity-100 group-[.renderadvanced]:opacity-0 absolute left-5 transition-opacity delay-100 duration-200 " />
                             {t("AdvancedSettings")}
@@ -283,12 +275,15 @@ export default function Bandwith() {
                                 setMouseDown(true);
                                 handleEvent(e);
                             }}
-                            onMouseUp={() => setMouseDown(false)}
+                            onMouseUp={() => {
+                                setMouseDown(false);
+                                flush();
+                            }}
                             onContextMenu={(e) => e.preventDefault()}
                             className="w-full grid place-items-center">
                             <ResponsiveContainer width="95%" aspect={3}>
                                 <LineChart
-                                    data={data === null ? undefined : data[`${hops}`]}
+                                    data={data}
                                     ref={lineChart}
                                     margin={{top: 20, right: 10, left: 10, bottom: 5}}>
                                     <XAxis
@@ -343,63 +338,16 @@ export default function Bandwith() {
                         </div>
 
                         <div className="w-full flex flex-row flex-wrap justify-center">
-                            <Button
-                                className="m-2"
-                                onClick={(e) => {
-                                    if (data !== null)
-                                        setData({
-                                            ...data,
-                                            [`${hops}`]: data[`${hops}`].map((e) => {
-                                                return {
-                                                    rate_up: uploadSelected ? 1 : e.rate_up,
-                                                    rate_down: uploadSelected ? e.rate_down : 1,
-                                                    time: e.time,
-                                                };
-                                            }),
-                                        });
-                                }}>
+                            <Button className="m-2" onClick={() => updateRates(1)}>
                                 MIN
                             </Button>
-                            <Button
-                                className="m-2"
-                                onClick={(e) => {
-                                    if (data !== null)
-                                        setData({
-                                            ...data,
-                                            [`${hops}`]: data[`${hops}`].map((e) => {
-                                                return {
-                                                    rate_up: uploadSelected ? null : e.rate_up,
-                                                    rate_down: uploadSelected ? e.rate_down : null,
-                                                    time: e.time,
-                                                };
-                                            }),
-                                        });
-                                }}>
+                            <Button className="m-2" onClick={() => updateRates(null)}>
                                 MAX
                             </Button>
                         </div>
                     </div>
                 </div>
             </div>
-
-            <SaveButton
-                onClick={async () => {
-                    if (settings) {
-                        const response = await triblerService.setSettings({
-                            ...settings,
-                            libtorrent: {
-                                ...settings.libtorrent,
-                                advanced_rate_limits: formatRateLimits(data),
-                            },
-                        });
-                        if (response === undefined) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${t("ToastErrorGenNetworkErr")}`);
-                        } else if (isErrorDict(response)) {
-                            throw new Error(`${t("ToastErrorSetSettings")} ${response.error.message}`);
-                        }
-                    }
-                }}
-            />
         </div>
     );
 }
