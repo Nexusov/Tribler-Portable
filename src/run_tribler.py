@@ -324,6 +324,11 @@ async def main(portable_root: Path | None = None) -> bool:
         browser_only = portable_root is not None and sys.platform == "linux"
         open_ui = not headless and (browser_only or prompt or not config.get("start_minimized"))
 
+        if portable_root and sys.platform == "win32" and not headless and not config.get("start_minimized"):
+            from tribler.windows_firewall import offer
+
+            offer(portable_root)
+
         if portable_root and open_ui:
             # The portable launcher holds the instance lock. Queue the first browser
             # connection on the actual API socket while the engine imports.

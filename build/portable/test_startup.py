@@ -36,6 +36,7 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
         self.enterContext(patch.object(run, "init_config", return_value=self.config))
         self.open = self.enterContext(patch.object(run, "open_webbrowser_tab"))
         self.tray = self.enterContext(patch.object(run, "spawn_tray_icon"))
+        self.firewall = self.enterContext(patch("tribler.windows_firewall.offer"))
         self.enterContext(patch.object(run, "show_error", side_effect=RuntimeError))
         self.manager = RESTManager(self.config)
         self.addAsyncCleanup(self.manager.stop)
@@ -61,6 +62,10 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
         self.open.side_effect = navigate
         await run.main(self.root)
         self.open.assert_called_once()
+        if sys.platform == "win32":
+            self.firewall.assert_called_once_with(self.root)
+        else:
+            self.firewall.assert_not_called()
         if sys.platform == "linux":
             self.tray.assert_not_called()
         else:
@@ -72,6 +77,7 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
     async def test_minimized_start_keeps_controls_accessible(self) -> None:
         self.config.set("start_minimized", True)
         await run.main(self.root)
+        self.firewall.assert_not_called()
         if sys.platform == "linux":
             self.open.assert_called_once()
             self.tray.assert_not_called()
@@ -82,8 +88,15 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
     async def test_server_skips_browser_and_tray(self) -> None:
         self.args["server"] = True
         await run.main(self.root)
+        self.firewall.assert_not_called()
         self.open.assert_not_called()
         self.tray.assert_not_called()
+
+    async def test_configured_headless_skips_firewall(self) -> None:
+        self.config.set("headless", True)
+        await run.main(self.root)
+        self.firewall.assert_not_called()
+        self.open.assert_not_called()
 
     async def test_failed_start_releases_port(self) -> None:
         for error in (RuntimeError, asyncio.CancelledError):

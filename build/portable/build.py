@@ -126,7 +126,7 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
         if 'name="portable-version"' not in html:
             raise ValueError("Rebuild the Web UI before packaging")
         page.write_text(html.replace("PORTABLE_VERSION", VERSION), encoding="utf-8")
-    for name in ("Maintenance.cmd", "Maintenance.ps1"):
+    for name in ("Maintenance.cmd", "Maintenance.ps1", "Firewall.ps1"):
         shutil.copyfile(HERE / "maintenance" / name, root / name)
     shutil.copyfile(HERE / "portable-version.txt", root / "portable-version.txt")
     shutil.copyfile(REPO / "LICENSE.txt", root / "LICENSE.txt")

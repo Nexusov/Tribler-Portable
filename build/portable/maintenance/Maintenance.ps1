@@ -1,6 +1,7 @@
 [CmdletBinding()]
 param(
-    [ValidateSet('Menu', 'Check', 'Update', 'Backup', 'Restore', 'Import', 'Clean')]
+    [ValidateSet('Menu', 'Check', 'Update', 'Backup', 'Restore', 'Import', 'Clean',
+                 'FirewallStatus', 'FirewallAdd', 'FirewallRemove', 'FirewallOffer')]
     [string] $Action = 'Menu',
     [string] $BackupFolder
 )
@@ -235,11 +236,20 @@ function Expand-ReleaseArchive($Asset) {
     [IO.Compression.ZipFile]::ExtractToDirectory($zip, $stage)
 }
 
+function Move-UpdateItems($Items, $Destination, $Undo) {
+    foreach ($item in $Items) {
+        $original = $item.FullName
+        $item.MoveTo("$Destination\$($item.Name)")
+        $Undo.Push(@{ Item = $item; Original = $original })
+    }
+}
+
 function Install-StableUpdate($Release) {
     $tag = $Release.Tag
-    $target = "$parent\Tribler Portable $tag"
-    if (Test-Path -LiteralPath $target) {
-        throw 'This release folder already exists. Move it before updating.'
+    # Another updater may have finished between the version check and acquiring the profile lock.
+    $current = [IO.File]::ReadAllText("$root\portable-version.txt").Trim()
+    if ((Get-PortableVersion $current) -ge (Get-PortableVersion $tag)) {
+        return
     }
 
     Expand-ReleaseArchive $Release.Asset
@@ -249,20 +259,45 @@ function Install-StableUpdate($Release) {
         throw 'The downloaded package version does not match the release.'
     }
 
-    $runtime = 'lib', 'share', 'tools', 'tribler_source', 'Temp'
-    $items = [IO.DirectoryInfo]::new($root).GetFileSystemInfos() | Where-Object {
-        $_.Name -notin $runtime -and ($_ -is [IO.DirectoryInfo] -or ![IO.File]::Exists("$new\$($_.Name)"))
-    }
-    Copy-ProfileItems $items $new
     $ffmpeg = [IO.FileInfo]::new("$root\tools\ffmpeg.exe")
     if ($ffmpeg.Exists -and ![IO.File]::Exists("$new\tools\ffmpeg.exe")) {
         Assert-PlainItem $ffmpeg.Directory
         [void][IO.Directory]::CreateDirectory("$new\tools")
         Copy-ProfileItems $ffmpeg "$new\tools"
     }
-    [IO.Directory]::Move($new, $target)
-    Write-Host "Updated copy ready in $target"
-    Write-Host 'The original folder is your rollback copy. Run only one copy at a time.'
+    $items = [IO.DirectoryInfo]::new($root).GetFileSystemInfos() | Where-Object Name -ne 'Temp'
+    $incoming = [IO.DirectoryInfo]::new($new).GetFileSystemInfos()
+    $runtime = 'lib', 'share', 'tools', 'tribler_source'
+    $outgoing = $items | Where-Object {
+        $_.Name -in $runtime -or ($_ -is [IO.FileInfo] -and [IO.File]::Exists("$new\$($_.Name)"))
+    }
+    foreach ($item in $incoming) {
+        if ($item.Name -notin $outgoing.Name -and (Test-Path -LiteralPath "$root\$($item.Name)")) {
+            throw 'A profile folder conflicts with a file in the new package.'
+        }
+    }
+
+    $rollback = "$root rollback $current $(Get-Date -Format yyyyMMdd-HHmmss)"
+    [void][IO.Directory]::CreateDirectory("$stage\backup")
+    Copy-ProfileItems $items "$stage\backup"
+    [IO.Directory]::Move("$stage\backup", $rollback)
+
+    # Keep the locked profile in place. Remove the launcher first and publish it last.
+    $retired = [IO.Directory]::CreateDirectory("$stage\retired")
+    $undo = [Collections.Stack]::new()
+    try {
+        Move-UpdateItems ($outgoing | Sort-Object { $_.Name -eq 'Tribler.exe' } -Descending) $retired.FullName $undo
+        Move-UpdateItems ($incoming | Sort-Object { $_.Name -eq 'Tribler.exe' }) $root $undo
+    } catch {
+        Write-Host "Update interrupted. A complete rollback copy is available in $rollback"
+        while ($undo.Count) {
+            $move = $undo.Pop()
+            $move.Item.MoveTo($move.Original)
+        }
+        throw
+    }
+    Write-Host "Updated $root. Previous version saved in $rollback"
+    Write-Host 'Keep the rollback copy private. Run only one copy of this profile at a time.'
 }
 
 function Clear-PortableTemp {
@@ -280,20 +315,30 @@ try {
         Write-Host 'Tribler Portable maintenance'
         Write-Host 'Quit Tribler before making changes. Backups and updates copy local downloads.'
         Write-Host '1. Check for a stable update on GitHub'
-        Write-Host '2. Update to a new folder and retain the original for rollback'
+        Write-Host '2. Update in place and keep a rollback copy next to this folder'
         Write-Host '3. Back up the entire portable folder except Temp'
         Write-Host '4. Restore a backup to a separate folder'
         Write-Host '5. Import installed Tribler 8 settings, keys and tasks before first launch'
         Write-Host '6. Delete all files in the portable Temp folder'
+        Write-Host '7. Check Windows Firewall rules for this copy'
+        Write-Host '8. Set up Windows Firewall rules for this copy'
+        Write-Host '9. Remove firewall rules created by this copy'
         Write-Host '0. Exit'
         $choice = Read-Host 'Choose an action'
-        if ($choice -notmatch '^[1-6]$') {
+        if ($choice -notmatch '^[1-9]$') {
             exit 0
         }
-        $Action = @('Check', 'Update', 'Backup', 'Restore', 'Import', 'Clean')[[int]$choice - 1]
+        $Action = @('Check', 'Update', 'Backup', 'Restore', 'Import', 'Clean',
+                    'FirewallStatus', 'FirewallAdd', 'FirewallRemove')[[int]$choice - 1]
         if ($Action -eq 'Clean' -and (Read-Host 'Permanently clear portable Temp? [y/N]') -ne 'y') {
             exit 0
         }
+    }
+
+    if ($Action -like 'Firewall*') {
+        . "$root\Firewall.ps1"
+        $result = Invoke-TriblerFirewall $Action "$root\Tribler.exe"
+        exit $result
     }
 
     if ($Action -in 'Check', 'Update') {

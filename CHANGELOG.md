@@ -1,5 +1,11 @@
 # Tribler Portable
 
+## [1.1.2](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.2)
+
+* Set up, check or remove optional Windows Firewall rules for the current executable.
+* Keep the Windows app at the same path during future updates and save a rollback copy.
+* Restore the original Tribler header, tab title and favicon. The header no longer overlaps **Add torrent**.
+
 ## [1.1.1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.1)
 
 * Run Tribler Portable on Linux x86_64 with a bundled Python runtime, updates and backups.

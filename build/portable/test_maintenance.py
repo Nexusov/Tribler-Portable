@@ -128,8 +128,12 @@ class MaintenanceTests(unittest.TestCase):
                                {"name": "other-win-x64.zip"}]}
         (self.base / "release.json").write_text(json.dumps(metadata))
 
-    def test_update_preserves_old_copy_and_custom_paths(self) -> None:
+    def test_update_preserves_launcher_path_and_rollback_copy(self) -> None:
         self.make_profile(self.root / "Data")
+        (self.root / "Downloads").mkdir()
+        (self.root / "Downloads/payload").write_bytes(b"download")
+        (self.root / "Temp").mkdir()
+        (self.root / "Temp/discard").touch()
         (self.root / "Custom").mkdir()
         (self.root / "Custom/file.txt").write_bytes(b"content")
         (self.root / "tools").mkdir()
@@ -137,25 +141,63 @@ class MaintenanceTests(unittest.TestCase):
         (self.root / "tools/obsolete.txt").touch()
         self.make_release()
         self.run_tool("Update")
-        updated, = self.base.glob("* v1.0.2")
-        self.assertEqual((updated / "Tribler.exe").read_bytes(), b"new")
+        self.assertEqual((self.root / "Tribler.exe").read_bytes(), b"new")
+        self.assertEqual((self.root / "portable-version.txt").read_text(), "v1.0.2")
+        rollback, = self.base.glob("* rollback v1.0.0 *")
+        self.assertEqual((rollback / "Tribler.exe").read_bytes(), b"old")
+        self.assertEqual((rollback / "portable-version.txt").read_text(), "v1.0.0")
+        self.assertFalse((rollback / "Temp").exists())
+        self.assertTrue((rollback / "tools/obsolete.txt").exists())
+        self.assertFalse((self.root / "tools/obsolete.txt").exists())
+        for folder in (self.root, rollback):
+            self.assertEqual((folder / "tools/ffmpeg.exe").read_bytes(), b"local fixture")
+            self.assertEqual((folder / "Custom/file.txt").read_bytes(), b"content")
+            self.assertEqual((folder / "Data/ec_multichain.pem").read_bytes(), b"test")
+            self.assertEqual((folder / "Downloads/payload").read_bytes(), b"download")
+        config = TriblerConfigManager(self.root / "Data/8.0/configuration.json")
+        self.assertEqual(config.get("libtorrent/download_defaults/saveas"), str(self.root / "Downloads"))
+        self.run_tool("Update")
+        self.assertEqual(len(list(self.base.glob("* rollback *"))), 1)
+
+    def test_update_rejects_running_client(self) -> None:
+        self.make_release()
+        (self.root / "Temp").mkdir()
+        with (self.root / "Temp/instance.lock").open("a+b"):
+            self.run_tool("Update", ok=False)
+        self.assertFalse(list(self.base.glob("* rollback *")))
         self.assertEqual((self.root / "Tribler.exe").read_bytes(), b"old")
-        self.assertEqual((updated / "tools/ffmpeg.exe").read_bytes(), b"local fixture")
-        self.assertFalse((updated / "tools/obsolete.txt").exists())
-        self.assertEqual((updated / "Custom/file.txt").read_bytes(), b"content")
-        config = TriblerConfigManager(updated / "Data/8.0/configuration.json")
-        configure_portable_paths(config, updated)
-        self.assertEqual(config.get("libtorrent/download_defaults/saveas"), str(updated / "Downloads"))
+
+    def assert_locked_update_preserves_original(self, name: str) -> None:
+        self.make_release()
+        # A read handle permits the backup but denies moving the locked file.
+        with (self.root / name).open("rb"):
+            self.run_tool("Update", ok=False)
+        rollback, = self.base.glob("* rollback *")
+        for folder in (self.root, rollback):
+            self.assertEqual((folder / "Tribler.exe").read_bytes(), b"old")
+            self.assertEqual((folder / "portable-version.txt").read_text(), "v1.0.0")
+
+    def test_update_rejects_locked_launcher(self) -> None:
+        self.assert_locked_update_preserves_original("Tribler.exe")
+
+    def test_update_restores_launcher_when_later_move_fails(self) -> None:
+        self.assert_locked_update_preserves_original("portable-version.txt")
+
+    def test_update_rejects_custom_directory_collision(self) -> None:
+        (self.root / "Custom").mkdir()
+        (self.root / "Custom/file.txt").write_bytes(b"content")
+        self.make_release(extra="Tribler Portable/Custom/new.txt")
         self.run_tool("Update", ok=False)
-        self.assertEqual((updated / "Custom/file.txt").read_bytes(), b"content")
+        self.assertFalse((self.root / "Custom/new.txt").exists())
+        self.assertEqual((self.root / "Custom/file.txt").read_bytes(), b"content")
+        self.assertEqual((self.root / "Tribler.exe").read_bytes(), b"old")
 
     def test_keep_packaged_ffmpeg_when_available(self) -> None:
         (self.root / "tools").mkdir()
         (self.root / "tools/ffmpeg.exe").write_bytes(b"old fixture")
         self.make_release(extra="Tribler Portable/tools/ffmpeg.exe")
         self.run_tool("Update")
-        updated, = self.base.glob("* v1.0.2")
-        self.assertEqual((updated / "tools/ffmpeg.exe").read_bytes(), b"")
+        self.assertEqual((self.root / "tools/ffmpeg.exe").read_bytes(), b"")
 
     def test_ignore_legacy_stable_release(self) -> None:
         release = {"tag_name": "v8.4.3-portable.1", "prerelease": False, "draft": False}

@@ -1,12 +1,12 @@
-# Tribler Portable 1.1.1
+# Tribler Portable 1.1.2
 
 Independent Windows x64 and Linux x86_64 builds based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
 Includes libtorrent 2.1.3 and Rust tunnels 0.1.76 with fixes for multi-hop routes and HTTP trackers.
 
 ## Run the portable package
 
-1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.1) to a writable folder.
-   On Linux use `tar -xzf Tribler-Portable-1.1.1-linux-x86_64.tar.gz` on a drive that allows execution.
+1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.2) to a writable folder.
+   On Linux use `tar -xzf Tribler-Portable-1.1.2-linux-x86_64.tar.gz` on a drive that allows execution.
 2. Run `Tribler.exe` on Windows or `./tribler` on Linux. Keep `portable.ini` beside the executable.
 3. Choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
 4. Closing the tab leaves transfers running. Launch again to reopen the interface.
@@ -23,6 +23,16 @@ Use one portable profile per browser profile.
 | `Temp` | Temporary files and the lock that prevents a second instance |
 
 **Keep `Data` private.** Share only the original archive. Your operating system and your browser can retain history or cache files.
+
+## Windows Firewall
+
+On a new PC or path, Tribler can offer to allow incoming TCP and UDP connections on private and public networks.
+Choose **Yes** only if you trust the folder and want access on both network types. Windows may ask for administrator approval.
+Choose **No** to skip setup for this location. Windows can still display its own alert.
+
+In `Maintenance.cmd`, choose **7** to check rules, **8** to set them up if Windows keeps asking, or **9** to remove
+the rules created by this copy before moving or deleting it. Existing Windows rules are left alone.
+Rules stay on the PC and apply to the executable path. Keep the folder private.
 
 ## Require tunnels for downloads and seeding
 
@@ -61,8 +71,10 @@ Quit the app first. On Linux, run these commands from the extracted folder.
 On Windows, run `Maintenance.cmd` from the extracted folder. The menu uses Windows PowerShell.
 If scripts are disabled, use the manual update steps below.
 
-* **Check** queries GitHub. **Update** checks the ZIP against GitHub's SHA-256 digest and
-  prepares a new folder. Keep the original for rollback.
+* **Check** queries GitHub. **Update** verifies the ZIP against GitHub's SHA-256 digest.
+  From 1.1.2, the Windows updater keeps the current path and creates a sibling rollback copy including local downloads.
+  Earlier updaters create a separate folder. To keep the path when upgrading from 1.1.1, rename the old folder
+  and give the updated folder its original name before starting Tribler.
 * **Backup** copies the entire folder except `Temp`. **Restore** creates a separate copy.
   Allow enough free space for local downloads. Back up external files separately.
 * **Import** copies the installed Tribler 8 profile, including its identity keys and tasks.

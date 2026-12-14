@@ -87,6 +87,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd output && sha256sum --check *.zip.sha256 *.tar.gz.sha256)
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$GITHUB_REF_NAME"
+          notes="build/portable/releases/$GITHUB_REF_NAME.md"
+          grep -q '^## ' "$notes"
+          {
+            printf '[Download for Windows x64 (ZIP)](%s/%s)\n\n' "$base" "$(basename output/*.zip)"
+            printf '[Download for Linux x86_64 (tar.gz)](%s/%s)\n\n' "$base" "$(basename output/*.tar.gz)"
+            cat "$notes"
+          } > release-notes.md
           gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --latest \
             --title "Tribler Portable ${GITHUB_REF_NAME#v}" \
-            --notes-file "build/portable/releases/$GITHUB_REF_NAME.md" output/*.zip output/*.tar.gz output/*.sha256
+            --notes-file release-notes.md output/*.zip output/*.tar.gz output/*.sha256

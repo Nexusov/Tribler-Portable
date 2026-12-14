@@ -4,9 +4,9 @@ Tribler Portable
 Run Tribler from a writable folder without installing Python.
 This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_.
 
-`Windows x64 ZIP <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.1.1/Tribler-Portable-1.1.1-win-x64.zip>`_ ·
-`Linux x86_64 tar.gz <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.1.1/Tribler-Portable-1.1.1-linux-x86_64.tar.gz>`_ ·
-`Release notes and checksums <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.1>`_
+`Windows x64 ZIP <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.1.2/Tribler-Portable-1.1.2-win-x64.zip>`_ ·
+`Linux x86_64 tar.gz <https://github.com/Nexusov/Tribler-Portable/releases/download/v1.1.2/Tribler-Portable-1.1.2-linux-x86_64.tar.gz>`_ ·
+`Release notes and checksums <https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.2>`_
 
 Quick start
 -----------
@@ -36,7 +36,10 @@ Move the entire folder within the same operating system. Keep separate Windows a
 External downloads must remain at their original paths.
 
 Quit the app and run ``Maintenance.cmd`` on Windows or ``./Maintenance.sh update`` on Linux.
-Updates keep the previous folder for rollback.
+The Windows updater included in 1.1.2 keeps the app at its current path and saves a rollback copy.
+Linux and earlier Windows updaters create a separate folder.
+
+If Windows keeps asking about network access, use option 8 in ``Maintenance.cmd`` to set up firewall rules for this copy.
 
 `User and build guide <build/portable/README.md>`_ ·
 `Changelog <CHANGELOG.md>`_ ·
