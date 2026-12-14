@@ -1,0 +1,65 @@
+diff --git a/src/community/routing/circuit.rs b/src/community/routing/circuit.rs
+--- a/src/community/routing/circuit.rs
++++ b/src/community/routing/circuit.rs
+@@ -205,4 +205,17 @@
+
+     pub fn add_all_layers(&self, cell: &mut CellPayload) -> Result<(), String> {
++        // Encryption covers the cell ID. Only Extend and Data may carry relay_early
++        // once an exit has opened its UDP socket.
++        let id = cell.cell_id();
++        let extend = id == CellId::Extend as u8;
++        let early = (extend || id == CellId::Data as u8)
++            && self.relay_early_left.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |n| {
++                n.checked_sub(1)
++            }).is_ok();
++        if extend && !early {
++            return Err("No relay_early cells left for Extend".to_owned());
++        }
++        cell.set_relay_early(early);
++
+         if self.is_e2e() {
+             let direction = if self.circuit_type == CircuitType::RPSeeder {
+@@ -231,21 +244,9 @@
+
+     pub fn process(&self, cell: &mut CellPayload, is_inbound: bool) -> Result<Option<SocketAddr>, String> {
+-        let current_left = self.relay_early_left.load(std::sync::atomic::Ordering::Relaxed);
+-
+         if is_inbound {
+-            cell.check(current_left, false)?;
++            cell.check(self.relay_early_left.load(Ordering::Relaxed), false)?;
+             self.stats.add_down(cell.len(), util::get_time());
+         } else {
+             self.stats.add_up(cell.len());
+-
+-            if cell.cell_id() == (CellId::Extend) as u8 {
+-                self.relay_early_left.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+-                cell.set_relay_early(true);
+-            } else if current_left > 0 {
+-                cell.set_relay_early(true);
+-                self.relay_early_left.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+-            } else {
+-                cell.set_relay_early(false);
+-            }
+         }
+         Ok(Some(self.peer))
+diff --git a/src/community/routing/table.rs b/src/community/routing/table.rs
+--- a/src/community/routing/table.rs
++++ b/src/community/routing/table.rs
+@@ -1,5 +1,4 @@
+ use std::collections::HashMap;
+ use std::net::SocketAddr;
+-use std::sync::atomic::Ordering;
+ use std::sync::Arc;
+
+@@ -95,11 +94,5 @@
+         let crypto_needed = !NO_CRYPTO_PACKETS.contains(&cell_id_byte);
+         let target_object = self.get_routing_object(circuit_id);
+-        let relay_early_flag = match &target_object {
+-            Some(RoutingTarget::Circuit(c)) => c.relay_early_left.load(Ordering::Relaxed) > 0,
+-            _ => false,
+-        };
+-
+         cell.set_plaintext(!crypto_needed);
+-        cell.set_relay_early(relay_early_flag);
+
+         if crypto_needed {

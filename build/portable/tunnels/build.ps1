@@ -13,13 +13,14 @@ try {
     git apply --ignore-space-change "$PSScriptRoot/discovery.patch"
     git apply --ignore-space-change "$PSScriptRoot/udp-fast-path.patch"
     git apply --ignore-space-change "$PSScriptRoot/route-health.patch"
+    git apply --ignore-space-change "$PSScriptRoot/cell-flags.patch"
     foreach ($module in 'retry_window', 'udp_fast_path') {
         Copy-Item "$PSScriptRoot/$module.rs" "src/community/$module.rs"
         rustc --edition 2021 --test "src/community/$module.rs" -o "$module-tests.exe"
         & "./$module-tests.exe"
     }
     foreach ($file in 'Cargo.toml', 'pyproject.toml') {
-        $text = (Get-Content $file -Raw).Replace('version = "0.1.0"', 'version = "0.1.76+portable.5"')
+        $text = (Get-Content $file -Raw).Replace('version = "0.1.0"', 'version = "0.1.76+portable.6"')
         Set-Content $file $text -Encoding utf8NoBOM
     }
     Copy-Item "$PSScriptRoot/Cargo.lock" Cargo.lock

@@ -16,7 +16,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SRC = REPO / "src"
 INSTALLER_SHA256 = "af007ac7e77d823ea7beba1e4762fcf112a50e710b668f2ba923feceeac038dd"
-TUNNEL_WHEEL = "ipv8_rust_tunnels-0.1.76+portable.5-cp312-cp312-win_amd64.whl"
+TUNNEL_WHEEL = "ipv8_rust_tunnels-0.1.76+portable.6-cp312-cp312-win_amd64.whl"
 WHEELS = {
     "65/fc/67376d03365c9b9ff62872dd4c73714ad78d28091675f45a6c31cf9a3fe0/libtorrent-2.1.3-cp312-cp312-win_amd64.whl":
         "9cb8cbf4dc96b9570908d3db606bd2d50cd951b9568e7b7c0fb95e13734929e9",

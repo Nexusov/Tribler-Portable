@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "ipv8-rust-tunnels"
-version = "0.1.76+portable.5"
+version = "0.1.76+portable.6"
 dependencies = [
  "arc-swap",
  "bdecode",

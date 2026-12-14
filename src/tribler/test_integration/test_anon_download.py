@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from asyncio import Event, sleep, timeout, wait_for
+from asyncio import Event, Queue, get_running_loop, sleep, timeout, wait_for
 from copy import deepcopy
 from ipaddress import IPv4Address
+from socket import AF_INET, SOCK_DGRAM, socket
 from typing import TYPE_CHECKING, cast
 from unittest.mock import Mock
 
@@ -25,6 +26,7 @@ from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.libtorrent.torrents import create_torrent_file
 from tribler.core.notifier import Notifier
 from tribler.core.socks5.aiohttp_connector import Socks5Connector
+from tribler.core.socks5.client import Socks5Client
 from tribler.core.tunnel.community import TriblerTunnelCommunity, TriblerTunnelSettings
 from tribler.test_unit.core.libtorrent.mocks import FakeTDef
 from tribler.test_unit.mocks import MockTriblerConfigManager
@@ -382,6 +384,52 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         self.assertFalse(manager.has_session(0))
         self.assertEqual(download.config.get_hops(), 2)
         self.assertEqual((config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso").read_bytes(), bytes([1] * 524288))
+
+    async def test_http_after_udp_on_same_circuit(self) -> None:
+        """A DHT packet must not block a tracker request on the same one-hop circuit."""
+        node = self.overlay(DOWNLOADER)
+        assert node.engine is not None
+        settings = node.engine.get_settings()
+        settings.min_circuits = settings.max_circuits = 1
+        node.engine.set_settings(settings)
+        await self.introduce_nodes()
+        await node.set_tunnel_peers()
+        proxy = ("127.0.0.1", self.download_manager_downloader.socks_listen_ports[0])
+        replies: Queue[bytes] = Queue()
+        client = Socks5Client(proxy, lambda data, _: replies.put_nowait(data))
+        await client.associate_udp()
+        assert client.transport is not None
+        self.addCleanup(client.transport.close)
+        assert client.connection is not None and client.connection.transport is not None
+        self.addCleanup(client.connection.transport.close)
+
+        loop = get_running_loop()
+        async with timeout(5):
+            while not node.count_circuits(hops=1):
+                await sleep(0.05)
+            circuits = node.engine.get_tunnel_statistics()["circuits"]
+            self.assertEqual(len(circuits), 1)
+            ping = lt.bencode({b"t": b"aa", b"y": b"q", b"q": b"ping", b"a": {b"id": b"a" * 20}})
+            pong = lt.bencode({b"t": b"aa", b"y": b"r", b"r": {b"id": b"b" * 20}})
+            with socket(AF_INET, SOCK_DGRAM) as dht:
+                dht.setblocking(False)
+                dht.bind(("127.0.0.1", 0))
+                client.sendto(ping, dht.getsockname())
+                packet, addr = await loop.sock_recvfrom(dht, 1024)
+                self.assertEqual(packet, ping)
+                await loop.sock_sendto(dht, pong, addr)
+                self.assertEqual(await replies.get(), pong)
+
+        body = "d6:status2:oke"
+        runner = await start_http_server(0, body)
+        self.addAsyncCleanup(runner.cleanup)
+        async with (
+            ClientSession(connector=Socks5Connector(proxy)) as session,
+            session.get(f"http://127.0.0.1:{runner.addresses[0][1]}") as response,
+        ):
+            self.assertEqual(await response.text(), body)
+        remaining = node.engine.get_tunnel_statistics()["circuits"]
+        self.assertEqual([c.circuit_id for c in remaining], [circuits[0].circuit_id])
 
     async def test_http_request(self) -> None:
         """
