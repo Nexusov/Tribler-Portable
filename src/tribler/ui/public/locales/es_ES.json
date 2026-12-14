@@ -11,6 +11,7 @@
     "PortableAbout": {
         "intro": "Una versión no oficial de <project>Tribler</project>.",
         "features": "Funciona sin instalación, guarda tu perfil en la carpeta de la aplicación y se actualiza en ella. Si GitHub no responde, puede descargar las actualizaciones mediante Tor. Los ajustes se guardan automáticamente y puedes exigir el uso de túneles de Tribler para todas las descargas y al compartir archivos.",
+        "network": "Esta versión usa libtorrent {{libtorrentVersion}} y busca nodos de salida en paralelo. Las correcciones en el motor de túneles escrito en Rust ayudan a reanudar las descargas uTP bloqueadas por la pérdida de paquetes.",
         "fork": "Tribler Portable en GitHub",
         "upstream": "Repositorio oficial de Tribler",
         "author": "Autor del fork"

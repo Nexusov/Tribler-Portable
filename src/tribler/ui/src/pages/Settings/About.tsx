@@ -1,6 +1,6 @@
 import {Trans, useTranslation} from "react-i18next";
 import {ExternalLink} from "@/components/ExternalLink";
-import {authorProfile, forkAuthor, portableRepository, triblerRepository} from "@/config/project";
+import {authorProfile, forkAuthor, libtorrentVersion, portableRepository, triblerRepository} from "@/config/project";
 
 export default function About() {
     const {t} = useTranslation();
@@ -15,6 +15,7 @@ export default function About() {
                 />
             </p>
             <p>{t("PortableAbout.features")}</p>
+            <p>{t("PortableAbout.network", {libtorrentVersion})}</p>
             <ul className="space-y-2">
                 <li>
                     <ExternalLink href={portableRepository}>{t("PortableAbout.fork")}</ExternalLink>
