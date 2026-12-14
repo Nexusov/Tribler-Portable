@@ -96,6 +96,7 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
         raise ValueError("Unexpected upstream batch script in the portable package")
     install_network_stack(lib, cache)
     package_sources(root)
+    subprocess.run([sys.executable, "-B", str(SRC / "tribler/core/tor_bundle.py"), str(root)], check=True)
 
     compile_module(SRC / "run_tribler.py", lib / "tribler/run.pyc")
     shutil.copyfile(SRC / "run_tribler.py", root / "tribler_source/run_tribler.py")

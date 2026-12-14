@@ -5,6 +5,17 @@
     "PortableUpdateDescription": "Tribler перезапустится из той же папки. Все настройки, история и загрузки сохранятся.",
     "PortableRetry": "Повторить",
     "PortableVersionKept": "Текущая версия сохранена.",
+    "PortableReleaseLink": "Открыть релиз на GitHub",
+    "PortableViaTor": "Подключение через Tor",
+    "PortableTor": {
+        "description": "Tribler использует Tor только для обновлений, когда GitHub недоступен напрямую.",
+        "remove": "Удалить Tor",
+        "download": "Скачать Tor",
+        "busy": "Подождите…",
+        "installing": "Скачивание Tor…",
+        "removing": "Удаление Tor…",
+        "failed": "Не удалось изменить файлы Tor. Повторите попытку."
+    },
     "PortableUpdateIssue": {
         "network": "Не удалось подключиться к GitHub.",
         "timeout": "GitHub не ответил вовремя.",
@@ -38,7 +49,7 @@
     "VideoNeedsFile": "Для FFmpeg нужен полностью загруженный локальный видеофайл.",
     "ConfirmDirect": "При прямой передаче другие участники увидят ваш IP-адрес. Продолжить?",
     "LowSpaceConfirm": "Для выбранных файлов не хватает свободного места на диске. Всё равно продолжить?",
-    "PortableMaintenance": "Перед обновлением или резервным копированием закройте Tribler. В Windows запустите Maintenance.cmd. В Linux выполните ./Maintenance.sh update или ./Maintenance.sh backup из папки программы.",
+    "PortableMaintenance": "Для ручного обновления или резервного копирования закройте Tribler и запустите Maintenance.cmd в Windows или ./Maintenance.sh update или ./Maintenance.sh backup в Linux.",
     "FilePriority": "Приоритет",
     "FilePriorityLabel": "Приоритет файла {{name}}",
     "RenameFile": "Переименовать файл",

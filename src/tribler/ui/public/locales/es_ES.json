@@ -5,6 +5,17 @@
     "PortableUpdateDescription": "Tribler se reiniciará en la misma carpeta. Se conservarán tus ajustes, historial y descargas.",
     "PortableRetry": "Reintentar",
     "PortableVersionKept": "Se mantiene tu versión actual.",
+    "PortableReleaseLink": "Ver versión en GitHub",
+    "PortableViaTor": "Conectando a través de Tor",
+    "PortableTor": {
+        "description": "Tribler solo usa Tor para las actualizaciones cuando no puede acceder a GitHub directamente.",
+        "remove": "Eliminar Tor",
+        "download": "Descargar Tor",
+        "busy": "Espera…",
+        "installing": "Descargando Tor…",
+        "removing": "Eliminando Tor…",
+        "failed": "No se pudieron modificar los archivos de Tor. Inténtalo de nuevo."
+    },
     "PortableUpdateIssue": {
         "network": "No se puede conectar a GitHub para actualizar.",
         "timeout": "GitHub no respondió a tiempo.",

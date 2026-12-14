@@ -60,14 +60,16 @@ Conversion requires a completed file and does not support seeking. FFmpeg is opt
 
 ## Update in place
 
-On startup, Tribler checks GitHub for a newer stable release for your system. This HTTPS request goes directly
-to GitHub, outside the torrent tunnels. It does not include your settings, torrents or tracker addresses.
+On startup, Tribler checks GitHub for a newer stable release. If a direct check or download fails
+because of a connection problem, Tribler retries once through Tor. Torrents never use Tor.
+Remove or download Tor again under **Settings → Versions**. Restoring it requires access to the
+[Tor Project](https://dist.torproject.org/torbrowser/). Updates remember your choice.
 
 Choose **Update** at the bottom of the sidebar and confirm. Transfers continue while the archive downloads.
 Tribler checks its size and SHA-256 digest, saves your session and restarts in the same folder.
 The updater leaves `Data`, `Downloads`, `tools` and custom download folders in place.
 
-If GitHub is blocked or too slow, the current version keeps running. Retry after the connection recovers.
+If the update fails, Tribler keeps running. Open the release link next to **Update** to download it in your browser.
 You can also transfer a [Tribler Portable release archive](https://github.com/Nexusov/Tribler-Portable/releases)
 from another computer and follow the manual steps below.
 

@@ -13,6 +13,7 @@ fi
 GITHUB_TAG=8.4.3 TRIBLER_PORTABLE=1 python build/setup.py build
 root="dist/Tribler Portable"
 mv -T dist/tribler "$root"
+python -B src/tribler/core/tor_bundle.py "$root"
 install -m 755 "$portable/linux/Maintenance.sh" "$root/"
 install -m 644 LICENSE.txt "$portable/portable-version.txt" "$portable/README.md" "$root/"
 install -m 644 "$portable/libtorrent-LICENSE.txt" "$root/libtorrent-LICENSE.txt"

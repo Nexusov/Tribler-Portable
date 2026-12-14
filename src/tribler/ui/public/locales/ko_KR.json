@@ -5,6 +5,17 @@
     "PortableUpdateDescription": "Tribler가 같은 폴더에서 다시 시작됩니다. 설정, 기록 및 다운로드는 유지됩니다.",
     "PortableRetry": "다시 시도",
     "PortableVersionKept": "현재 버전은 그대로 유지됩니다.",
+    "PortableReleaseLink": "GitHub에서 릴리스 보기",
+    "PortableViaTor": "Tor로 연결 중",
+    "PortableTor": {
+        "description": "Tribler는 GitHub에 직접 연결할 수 없을 때만 업데이트에 Tor를 사용합니다.",
+        "remove": "Tor 삭제",
+        "download": "Tor 다운로드",
+        "busy": "잠시 기다려 주세요…",
+        "installing": "Tor 다운로드 중…",
+        "removing": "Tor 삭제 중…",
+        "failed": "Tor 파일을 변경하지 못했습니다. 다시 시도하세요."
+    },
     "PortableUpdateIssue": {
         "network": "업데이트를 위해 GitHub에 연결할 수 없습니다.",
         "timeout": "GitHub 응답 시간이 초과되었습니다.",

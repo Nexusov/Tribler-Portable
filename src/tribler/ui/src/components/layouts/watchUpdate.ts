@@ -1,7 +1,16 @@
-import type {WatchUpdateOptions} from "./types";
-import type {PortableUpdateStatus} from "@/models/portable-update.types";
+import type {WatchStatusOptions, WatchUpdateOptions} from "./types";
+import type {PortableUpdateStatus, TorStatus} from "@/models/portable-update.types";
 
 const POLL_INTERVAL_MS = 1000;
+const RELEASES_URL = "https://github.com/Nexusov/Tribler-Portable/releases";
+
+export function releaseUrl(version: string | null) {
+    return version && /^\d+\.\d+\.\d+$/.test(version) ? `${RELEASES_URL}/tag/v${version}` : `${RELEASES_URL}/latest`;
+}
+
+export function isPending(state: PortableUpdateStatus["state"] | TorStatus["state"]) {
+    return ["checking", "downloading", "busy", "installing", "removing"].includes(state);
+}
 
 export function downloadPercent({received, total}: Pick<PortableUpdateStatus, "received" | "total">) {
     if (received === undefined || !total) {
@@ -12,6 +21,14 @@ export function downloadPercent({received, total}: Pick<PortableUpdateStatus, "r
 }
 
 export function watchUpdate({read, report, version = null}: WatchUpdateOptions) {
+    return watchStatus({read, report, onError: () => report({state: "error", version, error: "local"})});
+}
+
+export function watchStatus<Status extends PortableUpdateStatus | TorStatus>({
+    read,
+    report,
+    onError,
+}: WatchStatusOptions<Status>) {
     const controller = new AbortController();
     const {signal} = controller;
 
@@ -25,12 +42,12 @@ export function watchUpdate({read, report, version = null}: WatchUpdateOptions) 
 
             report(status);
 
-            if (status.state === "checking" || status.state === "downloading") {
+            if (isPending(status.state)) {
                 timer = setTimeout(poll, POLL_INTERVAL_MS);
             }
         } catch {
             if (!signal.aborted) {
-                report({state: "error", version, error: "local"});
+                onError();
             }
         }
     }

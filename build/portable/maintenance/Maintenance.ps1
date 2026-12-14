@@ -268,6 +268,19 @@ function Install-StableUpdate($Release) {
     $items = [IO.DirectoryInfo]::new($root).GetFileSystemInfos() | Where-Object Name -ne 'Temp'
     $incoming = [IO.DirectoryInfo]::new($new).GetFileSystemInfos()
     $runtime = 'lib', 'share', 'tools', 'tribler_source'
+    if ([IO.File]::Exists("$root\Data\tor-removed")) {
+        $incoming = $incoming | Where-Object Name -ne 'Tor'
+    } elseif ([IO.Directory]::Exists("$new\Tor")) {
+        if ([IO.Directory]::Exists("$root\Tor")) {
+            [void](Get-TreeBytes ([IO.DirectoryInfo]::new("$root\Tor")))
+            foreach ($item in Get-ChildItem -LiteralPath "$root\Tor" -Force -Recurse) {
+                if (!(Test-Path -LiteralPath ($new + $item.FullName.Substring($root.Length)))) {
+                    throw 'Custom files in the Tor folder conflict with the new package.'
+                }
+            }
+        }
+        $runtime += 'Tor'
+    }
     $outgoing = $items | Where-Object {
         $_.Name -in $runtime -or ($_ -is [IO.FileInfo] -and [IO.File]::Exists("$new\$($_.Name)"))
     }

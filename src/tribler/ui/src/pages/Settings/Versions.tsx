@@ -11,6 +11,8 @@ import {RefreshCw} from "lucide-react";
 import {useSettings} from "./useSettings";
 
 import {portableVersion} from "@/config/app";
+import {ReleaseLink} from "@/components/layouts/ReleaseLink";
+import {TorUpdateFiles} from "./TorUpdateFiles";
 
 export default function Versions() {
     const {t} = useTranslation();
@@ -26,16 +28,11 @@ export default function Versions() {
             <p>
                 {t(
                     "PortableMaintenance",
-                    "Quit Tribler before updating or backing up. On Windows, run Maintenance.cmd. On Linux, run ./Maintenance.sh update or ./Maintenance.sh backup from the app folder."
+                    "For manual updates or backups, quit Tribler and run Maintenance.cmd on Windows or ./Maintenance.sh update or ./Maintenance.sh backup on Linux."
                 )}
             </p>
-            <a
-                className="inline-block underline"
-                href="https://github.com/Nexusov/Tribler-Portable/releases"
-                target="_blank"
-                rel="noreferrer">
-                {t("Releases", "GitHub Releases")}
-            </a>
+            <ReleaseLink version={null} />
+            <TorUpdateFiles />
         </section>
     );
 }

@@ -5,6 +5,17 @@
     "PortableUpdateDescription": "Tribler उसी फ़ोल्डर से फिर शुरू होगा। आपकी सेटिंग, इतिहास और डाउनलोड सुरक्षित रहेंगे।",
     "PortableRetry": "फिर कोशिश करें",
     "PortableVersionKept": "आपका मौजूदा संस्करण नहीं बदला है।",
+    "PortableReleaseLink": "GitHub पर रिलीज़ देखें",
+    "PortableViaTor": "Tor से कनेक्ट हो रहा है",
+    "PortableTor": {
+        "description": "Tribler सिर्फ़ अपडेट के लिए Tor का इस्तेमाल करता है, जब GitHub से सीधे कनेक्ट नहीं हो पाता।",
+        "remove": "Tor हटाएँ",
+        "download": "Tor डाउनलोड करें",
+        "busy": "कृपया प्रतीक्षा करें…",
+        "installing": "Tor डाउनलोड हो रहा है…",
+        "removing": "Tor हटाया जा रहा है…",
+        "failed": "Tor की फ़ाइलें बदली नहीं जा सकीं। फिर से कोशिश करें।"
+    },
     "PortableUpdateIssue": {
         "network": "अपडेट के लिए GitHub से कनेक्ट नहीं हो पाया।",
         "timeout": "GitHub ने समय पर जवाब नहीं दिया।",

@@ -14,13 +14,14 @@ import {
     DialogTrigger,
 } from "../ui/dialog";
 import type {PortableUpdateProps} from "./types";
-import {downloadPercent, watchUpdate} from "./watchUpdate";
+import {downloadPercent, isPending, watchUpdate} from "./watchUpdate";
+import {ReleaseLink} from "./ReleaseLink";
 
 export function PortableUpdate({update, onChange}: PortableUpdateProps) {
     const {t} = useTranslation();
     const [submitting, setSubmitting] = useState(false);
-    const {state, version, error} = update;
-    const pending = state === "checking" || state === "downloading";
+    const {state, version, error, viaTor} = update;
+    const pending = isPending(state);
 
     useEffect(() => {
         if (pending) {
@@ -28,8 +29,18 @@ export function PortableUpdate({update, onChange}: PortableUpdateProps) {
         }
     }, [pending, onChange, version]);
 
-    if (state === "checking" || state === "current" || state === "restarting") {
+    if (state === "current" || state === "restarting") {
         return null;
+    }
+
+    const torNotice = pending && viaTor && (
+        <p role="status" className="text-xs text-muted-foreground">
+            {t("PortableViaTor")}
+        </p>
+    );
+
+    if (state === "checking") {
+        return torNotice ? <div className="mt-auto py-2">{torNotice}</div> : null;
     }
 
     async function submit() {
@@ -52,10 +63,11 @@ export function PortableUpdate({update, onChange}: PortableUpdateProps) {
 
     if (!version || error === "local") {
         return (
-            <div className="mt-auto py-2">
-                <p role="status" className="mb-2 text-xs text-muted-foreground">
+            <div className="mt-auto space-y-2 py-2 text-xs">
+                <p role="status" className="text-muted-foreground">
                     {issue}
                 </p>
+                <ReleaseLink version={version} />
                 <Button variant="outline" size="sm" className="w-full" disabled={submitting} onClick={submit}>
                     {t("PortableRetry")}
                 </Button>
@@ -68,12 +80,14 @@ export function PortableUpdate({update, onChange}: PortableUpdateProps) {
     const label = [action, version, percent].filter(Boolean).join(" ");
 
     return (
-        <div className="mt-auto py-2">
+        <div className="mt-auto space-y-2 py-2 text-xs">
+            {torNotice}
             {state === "error" && (
-                <p role="status" className="mb-2 text-xs">
+                <p role="status">
                     {issue} {t("PortableVersionKept")}
                 </p>
             )}
+            <ReleaseLink version={version} />
             <Dialog>
                 <DialogTrigger asChild>
                     <Button
@@ -90,6 +104,9 @@ export function PortableUpdate({update, onChange}: PortableUpdateProps) {
                     <DialogHeader>
                         <DialogTitle>{t("PortableUpdateTitle", {version})}</DialogTitle>
                         <DialogDescription>{t("PortableUpdateDescription")}</DialogDescription>
+                        <div className="text-sm">
+                            <ReleaseLink version={version} />
+                        </div>
                     </DialogHeader>
                     <DialogFooter className="gap-y-2">
                         <DialogClose asChild>

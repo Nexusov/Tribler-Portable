@@ -9,7 +9,13 @@ import axios, {AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, Int
 import {ErrorDict, formatAxiosError, handleHTTPError} from "./reporting";
 import {DirspaceStatistics, TriblerStatistics} from "@/models/statistics.model";
 import {Health} from "@/models/health.model";
-import type {PortableUpdateStatus} from "@/models/portable-update.types";
+import type {PortableUpdateStatus, TorStatus} from "@/models/portable-update.types";
+
+const UPDATE_API_OPTIONS = {
+    xsrfCookieName: "api_key",
+    xsrfHeaderName: "X-Api-Key",
+    timeout: 10000,
+};
 
 export type QueueOperation = "queue_up" | "queue_top" | "queue_down" | "queue_bottom";
 
@@ -500,15 +506,21 @@ export class TriblerService {
 
     // Versions
     async getPortableUpdate(signal: AbortSignal): Promise<PortableUpdateStatus> {
-        return (await this.http.get<PortableUpdateStatus>("/portable-update", {signal})).data;
+        return (await this.http.get<PortableUpdateStatus>("/portable-update", {...UPDATE_API_OPTIONS, signal})).data;
     }
 
     async requestPortableUpdate(version: string | null): Promise<PortableUpdateStatus> {
         const confirmation = version ? {version} : {};
-        const response = await this.http.put<PortableUpdateStatus>("/portable-update", confirmation, {
-            xsrfCookieName: "api_key",
-            xsrfHeaderName: "X-Api-Key",
-        });
+        const response = await this.http.put<PortableUpdateStatus>("/portable-update", confirmation, UPDATE_API_OPTIONS);
+        return response.data;
+    }
+
+    async getTorStatus(signal: AbortSignal): Promise<TorStatus> {
+        return (await this.http.get<TorStatus>("/portable-update/tor", {...UPDATE_API_OPTIONS, signal})).data;
+    }
+
+    async setTorInstalled(installed: boolean): Promise<TorStatus> {
+        const response = await this.http.put<TorStatus>("/portable-update/tor", {installed}, UPDATE_API_OPTIONS);
         return response.data;
     }
 

@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING
 
-from tribler.core import portable_release
+from tribler.core import portable_release, tor_bundle
 from tribler.core.portable_release import PACKAGE, Release
 
 if TYPE_CHECKING:
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 
 LOCK = "instance.lock"
 ACTIONS = ("check", "update", "backup", "restore", "clean")
-RUNTIME = {"lib", "share", "tribler_source", "tools"}
+RUNTIME = {"lib", "share", "tribler_source", "tools", "Tor"}
 
 
 def require_plain(path: Path) -> None:
@@ -86,7 +86,10 @@ def create_copy(source: Path, parent: Path, label: str, release: Release | None 
     with TemporaryDirectory(prefix=".tribler-maint-", dir=parent) as temp:
         stage = Path(temp)
         if release:
+            tor_bundle.check_layout(source)
             new = portable_release.stage(release, stage)
+            if (source / "Data/tor-removed").is_file() and (new / "Tor").is_dir():
+                shutil.rmtree(new / "Tor")
         else:
             new = stage / PACKAGE
             new.mkdir()

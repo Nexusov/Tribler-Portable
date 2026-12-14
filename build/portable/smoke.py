@@ -145,6 +145,16 @@ def relocate(root: Path) -> Path:
             time.sleep(0.1)
 
 
+def check_tor(root: Path) -> None:
+    binary = root / "Tor/tor" / ("tor.exe" if sys.platform == "win32" else "tor")
+    env = os.environ.copy()
+    if sys.platform == "linux":
+        env["LD_LIBRARY_PATH"] = str(binary.parent)
+    output = subprocess.check_output([binary, "--version"], env=env, timeout=TIMEOUT)
+    assert b"Tor version" in output
+    print(output.splitlines()[0].decode())
+
+
 def smoke(archive: Path) -> None:
     with tempfile.TemporaryDirectory() as work:
         # Windows runners may expose TEMP via a DOS short name such as RUNNER~1.
@@ -162,9 +172,11 @@ def smoke(archive: Path) -> None:
                 assert not any(name.lower().endswith(".bat") for name in package.namelist())
                 package.extractall(work)
             assert all((root / name).is_file() for name in ("Maintenance.cmd", "Maintenance.ps1"))
+        check_tor(root)
         for directory in ("Data", "Downloads", "Temp"):
             assert not (root / directory).exists()
         with running(root) as first:
+            assert json.loads(first.request("/api/portable-update/tor"))["installed"]
             page = first.request("/ui/").decode()
             assert "<title>Tribler</title>" in page
             assert 'rel="icon" type="image/x-icon" href="./favicon.ico"' in page
@@ -185,7 +197,14 @@ def smoke(archive: Path) -> None:
             subprocess.run([root / "Maintenance.sh", "backup"], check=True, timeout=TIMEOUT)
         identity = (root / "Data/ec_multichain.pem").read_bytes()
         if "--update" in sys.argv:
+            sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+            from tribler.core import tor_bundle
+
+            tor_bundle.verify(root)
+            tor_bundle.set_enabled(root, False)
             check_update(root, archive)
+            assert not (root / "Tor").exists()
+            assert (root / "Data/tor-removed").exists()
         moved = relocate(root)
         with running(moved) as second:
             assert (moved / "Data/ec_multichain.pem").read_bytes() == identity

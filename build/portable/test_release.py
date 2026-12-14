@@ -110,6 +110,12 @@ class ReleaseTests(unittest.TestCase):
                     self.assertLessEqual(request.call_args.kwargs["timeout"], 20 if download else 10)
                     self.assertFalse((self.work / "Tribler Portable").exists())
 
+    def test_truncated_metadata(self) -> None:
+        response = io.BytesIO(b'{"draft":')
+        response.length = 100
+        with patch.object(releases, "urlopen", return_value=response), self.assertRaises(releases.IncompleteDownload):
+            releases.latest(self.root)
+
     def test_http_errors_keep_original_reason(self) -> None:
         for error in (URLError("offline"), HTTPError("https://api.github.com", 429, "busy", {}, None)):
             with patch.object(releases, "urlopen", side_effect=error), self.assertRaises(URLError) as caught:

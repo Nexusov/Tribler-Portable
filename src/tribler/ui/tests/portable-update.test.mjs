@@ -1,8 +1,39 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {downloadPercent, watchUpdate} from "../src/components/layouts/watchUpdate.ts";
+import {downloadPercent, releaseUrl, watchStatus, watchUpdate} from "../src/components/layouts/watchUpdate.ts";
 
 const available = {state: "available", version: "1.1.3"};
+
+test("release links use the exact stable tag or fall back to the latest release", () => {
+    const releases = "https://github.com/Nexusov/Tribler-Portable/releases";
+    assert.equal(releaseUrl(available.version), releases + "/tag/v1.1.3");
+    for (const version of [null, "", "../other", "1.2", "1.2.3-beta", "1.1.3?download"]) {
+        assert.equal(releaseUrl(version), releases + "/latest");
+    }
+});
+
+test("Tor status polls while busy, installing or removing, stopping on idle or failure", async (t) => {
+    t.mock.timers.enable({apis: ["setTimeout"]});
+    for (const finalState of ["idle", "error"]) {
+        const responses = [
+            {state: "busy", installed: false},
+            {state: "installing", installed: false},
+            {state: "removing", installed: true},
+            {state: finalState, installed: false},
+        ];
+        const statuses = [];
+        watchStatus({
+            read: async () => responses[statuses.length],
+            report: (status) => statuses.push(status),
+            onError: () => statuses.push("failed"),
+        });
+        for (let tick = 0; tick < 6; tick++) {
+            t.mock.timers.tick(1000);
+            await Promise.resolve();
+        }
+        assert.deepEqual(statuses, responses);
+    }
+});
 
 test("checking and downloading continue until the server returns a final status", async (t) => {
     t.mock.timers.enable({apis: ["setTimeout"]});

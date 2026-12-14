@@ -19,6 +19,7 @@ from zipfile import BadZipFile, ZipFile
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
     from typing import BinaryIO
+    from urllib.request import OpenerDirector
 
 REPO = "Nexusov/Tribler-Portable"
 PACKAGE = "Tribler Portable"
@@ -28,6 +29,10 @@ CHUNK_SIZE = 1024 * 1024
 METADATA_LIMIT = 1024 * 1024
 METADATA_TIMEOUT = 12
 DOWNLOAD_TIMEOUT = 10 * 60
+
+
+class IncompleteDownload(ValueError):
+    """A closed connection left fewer bytes than the release advertised."""
 
 
 class Release(NamedTuple):
@@ -46,11 +51,13 @@ def version(tag: str) -> tuple[int, ...]:
     return tuple(map(int, tag[1:].split(".")))
 
 
-def _chunks(url: str, limit: int, *, socket_timeout: int, total_timeout: int) -> Iterator[bytes]:
+def _chunks(url: str, limit: int, *, socket_timeout: int, total_timeout: int,
+            opener: OpenerDirector | None) -> Iterator[bytes]:
     """Bound both idle sockets and streams that keep a connection alive by trickling bytes."""
     deadline = monotonic() + total_timeout
     received = 0
-    with urlopen(url, timeout=socket_timeout) as response:
+    open_url = opener.open if opener else urlopen
+    with open_url(url, timeout=socket_timeout) as response:
         content_type = getattr(response, "headers", {}).get("Content-Type", "")
         if content_type.partition(";")[0].strip().lower() == "text/html":
             raise ConnectionError("GitHub returned an HTML page.")
@@ -60,6 +67,8 @@ def _chunks(url: str, limit: int, *, socket_timeout: int, total_timeout: int) ->
             if monotonic() >= deadline:
                 break
             if not chunk:
+                if getattr(response, "length", None):
+                    raise IncompleteDownload("GitHub response ended early.")
                 return
             if not received and chunk.removeprefix(b"\xef\xbb\xbf").lstrip().startswith(b"<"):
                 raise ConnectionError("GitHub returned an HTML page.")
@@ -70,11 +79,12 @@ def _chunks(url: str, limit: int, *, socket_timeout: int, total_timeout: int) ->
     raise TimeoutError("GitHub response exceeded the time limit.")
 
 
-def latest(root: Path) -> Release | None:
+def latest(root: Path, *, opener: OpenerDirector | None = None) -> Release | None:
     """Only offer an update if GitHub published a complete asset for this platform."""
     current = version((root / "portable-version.txt").read_text(encoding="ascii").strip())
     url = f"https://api.github.com/repos/{REPO}/releases/latest"
-    metadata = json.loads(b"".join(_chunks(url, METADATA_LIMIT, socket_timeout=10, total_timeout=METADATA_TIMEOUT)))
+    chunks = _chunks(url, METADATA_LIMIT, socket_timeout=10, total_timeout=METADATA_TIMEOUT, opener=opener)
+    metadata = json.loads(b"".join(chunks))
     if metadata["draft"] is not False or metadata["prerelease"] is not False:
         raise ValueError("Expected a published stable release.")
     tag = metadata["tag_name"]
@@ -95,14 +105,17 @@ def latest(root: Path) -> Release | None:
     return Release(tag, url, digest, size)
 
 
-def _download(release: Release, stream: BinaryIO, progress: Callable[[int, int], None] | None) -> None:
+def _download(release: Release, stream: BinaryIO, progress: Callable[[int, int], None] | None,
+              opener: OpenerDirector | None) -> None:
     digest = hashlib.sha256()
-    for chunk in _chunks(release.url, release.size, socket_timeout=20, total_timeout=DOWNLOAD_TIMEOUT):
+    for chunk in _chunks(release.url, release.size, socket_timeout=20, total_timeout=DOWNLOAD_TIMEOUT, opener=opener):
         stream.write(chunk)
         digest.update(chunk)
         if progress is not None:
             progress(stream.tell(), release.size)
-    if stream.tell() != release.size or "sha256:" + digest.hexdigest() != release.digest:
+    if stream.tell() != release.size:
+        raise IncompleteDownload("GitHub download ended early.")
+    if "sha256:" + digest.hexdigest() != release.digest:
         raise ValueError("Download failed SHA-256 verification.")
     stream.seek(0)
 
@@ -159,7 +172,8 @@ def _validate(package: ZipFile | tarfile.TarFile, work: Path) -> None:
         raise OSError("Insufficient free space to extract the release.")
 
 
-def stage(release: Release, work: Path, progress: Callable[[int, int], None] | None = None) -> Path:
+def stage(release: Release, work: Path, progress: Callable[[int, int], None] | None = None,
+          *, opener: OpenerDirector | None = None) -> Path:
     """Extract a verified release into a private work directory, never over the running app."""
     root = work / PACKAGE
     if root.exists() or root.is_symlink():
@@ -167,7 +181,7 @@ def stage(release: Release, work: Path, progress: Callable[[int, int], None] | N
     if shutil.disk_usage(work).free < release.size:
         raise OSError("Insufficient free space on the portable drive.")
     with TemporaryFile(dir=work) as stream:
-        _download(release, stream, progress)
+        _download(release, stream, progress, opener)
         try:
             if WINDOWS:
                 with ZipFile(stream) as archive:

@@ -128,6 +128,19 @@ class MaintenanceTests(unittest.TestCase):
                                {"name": "other-win-x64.zip"}]}
         (self.base / "release.json").write_text(json.dumps(metadata))
 
+    def test_tor_conflict_and_removal(self) -> None:
+        self.make_profile(self.root / "Data")
+        custom = self.root / "Tor/notes"
+        custom.parent.mkdir()
+        custom.touch()
+        self.make_release(extra="Tribler Portable/Tor/tor/tor.exe")
+        self.run_tool("Update", ok=False)
+        self.assertTrue(custom.is_file())
+        (self.root / "Data/tor-removed").touch()
+        self.run_tool("Update")
+        self.assertTrue(custom.is_file())
+        self.assertFalse((self.root / "Tor/tor/tor.exe").exists())
+
     def test_update_preserves_launcher_path_and_rollback_copy(self) -> None:
         self.make_profile(self.root / "Data")
         (self.root / "Downloads").mkdir()

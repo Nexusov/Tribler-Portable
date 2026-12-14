@@ -5,6 +5,17 @@
     "PortableUpdateDescription": "Tribler 将从原文件夹重新启动。设置、历史记录和下载内容都会保留。",
     "PortableRetry": "重试",
     "PortableVersionKept": "当前版本已保留。",
+    "PortableReleaseLink": "在 GitHub 上查看发布页",
+    "PortableViaTor": "正在通过 Tor 连接",
+    "PortableTor": {
+        "description": "仅当无法直接访问 GitHub 时，Tribler 才会使用 Tor 检查和下载更新。",
+        "remove": "移除 Tor",
+        "download": "下载 Tor",
+        "busy": "请稍候…",
+        "installing": "正在下载 Tor…",
+        "removing": "正在移除 Tor…",
+        "failed": "无法更改 Tor 文件，请重试。"
+    },
     "PortableUpdateIssue": {
         "network": "无法连接到 GitHub 获取更新。",
         "timeout": "GitHub 响应超时。",

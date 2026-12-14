@@ -5,9 +5,13 @@ export type PortableUpdateProps = {
     onChange: (status: PortableUpdateStatus) => void;
 };
 
-export type WatchUpdateOptions = {
-    read: (signal: AbortSignal) => Promise<PortableUpdateStatus>;
-    report: (status: PortableUpdateStatus) => void;
+export type WatchStatusOptions<Status> = {
+    read: (signal: AbortSignal) => Promise<Status>;
+    report: (status: Status) => void;
+    onError: () => void;
+};
+
+export type WatchUpdateOptions = Omit<WatchStatusOptions<PortableUpdateStatus>, "onError"> & {
     version?: string | null;
 };
 

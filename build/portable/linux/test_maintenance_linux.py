@@ -83,6 +83,18 @@ class MaintenanceTests(unittest.TestCase):
         self.invoke("clean")
         self.assertFalse((self.root / "Temp/junk").exists())
 
+    def test_tor_conflict_and_removal(self) -> None:
+        custom = self.root / "Tor/notes"
+        custom.parent.mkdir()
+        custom.touch()
+        self.update(self.release(tarfile.TarInfo("Tribler Portable/Tor/tor/tor")))
+        self.assertTrue(custom.is_file())
+        custom.unlink()
+        custom.parent.rmdir()
+        (self.root / "Data/tor-removed").touch()
+        self.update(self.release(tarfile.TarInfo("Tribler Portable/Tor/tor/tor")), ok=True)
+        self.assertFalse((self.target / "Tor").exists())
+
     def test_backup_restore(self) -> None:
         self.invoke("backup")
         backup, = self.base.glob("Tribler Portable backup *")

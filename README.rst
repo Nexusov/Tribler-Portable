@@ -37,7 +37,8 @@ External downloads must remain at their original paths.
 
 In builds with in-app updates, choose **Update** at the bottom of the sidebar and confirm the restart.
 Tribler verifies the archive and replaces the app in its current folder. Settings, trackers, history and downloads stay in place.
-If GitHub is unavailable, choose **Retry** when the connection recovers.
+If GitHub is unreachable, the updater retries once through Tor. Remove or restore Tor under **Settings → Versions**.
+Choose **View release on GitHub** to download the archive in your browser.
 
 For manual updates, quit the app and run ``Maintenance.cmd`` on Windows or ``./Maintenance.sh update`` on Linux.
 The Windows updater included in 1.1.2 keeps the app at its current path and saves a rollback copy.

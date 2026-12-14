@@ -4,4 +4,11 @@ export type PortableUpdateStatus = {
     error?: "network" | "timeout" | "limited" | "invalid" | "storage" | "install" | "local";
     received?: number;
     total?: number;
+    viaTor?: boolean;
+};
+
+export type TorStatus = {
+    state: "idle" | "busy" | "installing" | "removing" | "error";
+    installed: boolean;
+    error?: PortableUpdateStatus["error"];
 };

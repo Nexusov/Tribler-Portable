@@ -10,16 +10,18 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from tribler.core import tor_bundle
 from tribler.core.portable_release import PACKAGE, WINDOWS, stage, version
 from tribler.portable_lock import instance_lock
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from urllib.request import OpenerDirector
 
     from tribler.core.portable_release import Release
 
 LAUNCHER = "Tribler.exe" if WINDOWS else "tribler"
-RUNTIME_DIRS = {"lib", "tribler_source", "share"}
+RUNTIME_DIRS = {"lib", "tribler_source", "share", "Tor"}
 RUNTIME_FILES = {LAUNCHER, "portable-version.txt", "portable.ini", "LICENSE.txt", "README.md", "frozen_application_license.txt",
                  "Maintenance.cmd", "Maintenance.ps1", "Firewall.ps1", "Maintenance.sh", "tribler.icns",
                  "libtorrent-LICENSE.txt"}
@@ -42,20 +44,23 @@ def check_package(root: Path, incoming: Path) -> None:
         if not directory and name not in RUNTIME_FILES and not (WINDOWS and name.endswith(".dll")):
             raise ValueError("Unexpected portable component.")
         current = root / name
+        if name == "Tor":
+            tor_bundle.check_layout(root)
         if (item.is_dir() != directory or item.is_symlink() or item.is_junction()
                 or current.is_symlink() or current.is_junction()
                 or (current.exists() and current.is_dir() != directory)):
             raise ValueError("A local item conflicts with the update.")
 
 
-def prepare(root: Path, release: Release, progress: Callable[[int, int], None] | None = None) -> Path:
+def prepare(root: Path, release: Release, progress: Callable[[int, int], None] | None = None,
+            *, opener: OpenerDirector | None = None) -> Path:
     """Keep downloads online until verification, extraction and worker setup all succeed."""
     temp = root / "Temp"
     if temp.is_symlink() or temp.is_junction():
         raise ValueError("The update must stay in the portable folder.")
     work = Path(tempfile.mkdtemp(dir=temp, prefix="update-"))
     try:
-        incoming = stage(release, work, progress)
+        incoming = stage(release, work, progress, opener=opener)
         check_package(root, incoming)
         # Windows locks loaded DLLs. Run the replacement from an independent copy.
         runner = work / "runner"
@@ -108,7 +113,10 @@ def swap(root: Path, work: Path) -> list[tuple[Path, Path]]:
     check_package(root, incoming)
     previous = work / "previous"
     previous.mkdir()
-    names = sorted((p.name for p in incoming.iterdir() if p.name != "portable.ini"), key=lambda n: n == LAUNCHER)
+    skip = {"portable.ini"}
+    if (root / "Data/tor-removed").is_file():
+        skip.add("Tor")
+    names = sorted((p.name for p in incoming.iterdir() if p.name not in skip), key=lambda n: n == LAUNCHER)
     moves = []
     try:
         for name in reversed(names):

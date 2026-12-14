@@ -5,6 +5,17 @@
     "PortableUpdateDescription": "Tribler will restart in the same folder. Your settings, history and downloads will be kept.",
     "PortableRetry": "Retry",
     "PortableVersionKept": "Your current version is unchanged.",
+    "PortableReleaseLink": "View release on GitHub",
+    "PortableViaTor": "Connecting via Tor",
+    "PortableTor": {
+        "description": "Tribler uses Tor for updates only when it can’t reach GitHub directly.",
+        "remove": "Remove Tor",
+        "download": "Download Tor",
+        "busy": "Please wait…",
+        "installing": "Downloading Tor…",
+        "removing": "Removing Tor…",
+        "failed": "Could not update Tor files. Try again."
+    },
     "PortableUpdateIssue": {
         "network": "Cannot reach GitHub for updates.",
         "timeout": "GitHub did not respond in time.",
@@ -38,7 +49,7 @@
     "VideoNeedsFile": "FFmpeg requires a complete local video file.",
     "ConfirmDirect": "Direct transfers expose your IP address to peers. Continue?",
     "LowSpaceConfirm": "The selected files exceed the free space on this drive. Continue anyway?",
-    "PortableMaintenance": "Quit Tribler before updating or backing up. On Windows, run Maintenance.cmd. On Linux, run ./Maintenance.sh update or ./Maintenance.sh backup from the app folder.",
+    "PortableMaintenance": "For manual updates or backups, quit Tribler and run Maintenance.cmd on Windows or ./Maintenance.sh update or ./Maintenance.sh backup on Linux.",
     "FilePriority": "Priority",
     "FilePriorityLabel": "Priority for {{name}}",
     "RenameFile": "Rename file",
