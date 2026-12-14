@@ -1,0 +1,13 @@
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /src/tribler/ui
+    schedule:
+      interval: weekly
+    groups:
+      ui-security:
+        applies-to: security-updates
+        patterns: ["*"]
+      ui-routine:
+        applies-to: version-updates
+        update-types: [minor, patch]

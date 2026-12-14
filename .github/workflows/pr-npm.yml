@@ -1,14 +1,20 @@
 name: Build GUI
 on: pull_request
+permissions:
+  contents: read
 jobs:
   linux:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6
-      - name: Setup npm
-        uses: actions/setup-node@v6
-      - name: Build npm
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test and build the web interface
+        working-directory: src/tribler/ui
         run: |
-          cd src/tribler/ui/
-          npm install
+          npm ci --no-audit --no-fund --ignore-scripts
+          node --experimental-strip-types --test tests/autosave.test.mjs tests/portable-update.test.mjs
           npm run build

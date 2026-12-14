@@ -1,12 +1,12 @@
-# Tribler Portable 1.1.3
+# Tribler Portable 1.1.4
 
 Independent Windows x64 and Linux x86_64 builds based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
 Includes libtorrent 2.1.3 and Rust tunnels 0.1.76 with fixes for multi-hop routes and HTTP trackers.
 
 ## Run the portable package
 
-1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.3) to a writable folder.
-   On Linux use `tar -xzf Tribler-Portable-1.1.3-linux-x86_64.tar.gz` on a drive that allows execution.
+1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.4) to a writable folder.
+   On Linux use `tar -xzf Tribler-Portable-1.1.4-linux-x86_64.tar.gz` on a drive that allows execution.
 2. Run `Tribler.exe` on Windows or `./tribler` on Linux. Keep `portable.ini` beside the executable.
 3. Choose **Add torrent** in the browser. Use a magnet link or a local torrent file.
 4. Closing the tab leaves transfers running. Launch again to reopen the interface.

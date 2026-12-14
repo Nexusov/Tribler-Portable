@@ -1,5 +1,10 @@
 # Tribler Portable
 
+## [1.1.4](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.4)
+
+* Update Axios, React Router, js-cookie, i18next and the video player's XML parser.
+* Update the web build tools and remove unused dependencies.
+
 ## [1.1.3](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.3)
 
 * Check for updates at startup and install verified releases in the same folder after confirmation.
