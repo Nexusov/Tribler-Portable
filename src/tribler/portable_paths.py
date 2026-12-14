@@ -9,13 +9,13 @@ from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from typing import TextIO
+    from typing import IO
 
     from tribler.tribler_config import TriblerConfigManager
 
 
 @contextmanager
-def atomic_text(path: Path, *, sync: bool = False) -> Iterator[TextIO]:
+def atomic_text(path: Path, *, sync: bool = False) -> Iterator[IO[str]]:
     """Keep the last good copy if writing fails or the drive fills up."""
     stream = NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, suffix=".tmp", delete=False)
     temporary = Path(stream.name)

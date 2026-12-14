@@ -119,7 +119,10 @@ def install(root: Path, stopping: Callable[[], bool] | None = None) -> None:
                     continue
                 target = stage / "Tor" / entry.name
                 target.parent.mkdir(parents=True, exist_ok=True)
-                with bundle.extractfile(entry) as source, target.open("xb") as output:
+                source = bundle.extractfile(entry)
+                if source is None:
+                    raise ValueError("Missing file contents in the Tor archive.")
+                with source, target.open("xb") as output:
                     shutil.copyfileobj(source, output)
         executable(stage).chmod(0o755)
         verify(stage)

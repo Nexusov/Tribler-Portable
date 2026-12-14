@@ -2,6 +2,7 @@
 import sys
 import tempfile
 import unittest
+from io import BufferedReader
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -65,6 +66,7 @@ class VideoTests(unittest.IsolatedAsyncioTestCase):
         with patch("subprocess.Popen") as start, patch("aiohttp.web.StreamResponse", return_value=response):
             process = start.return_value
             process.poll.return_value = None
+            process.stdout = Mock(spec=BufferedReader)
             process.stdout.read1.return_value = b"fragment"
             await transcoder.play(request, self.download, 0)
         process.kill.assert_called_once()

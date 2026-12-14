@@ -75,10 +75,9 @@ def tor_opener(root: Path, stopping: Callable[[], bool]) -> Iterator[OpenerDirec
             "--ClientOnly", "1", "--SocksPort", "0", "--HTTPTunnelPort", "auto",
             "--AvoidDiskWrites", "1", "--Log", "notice stdout", "--__OwningControllerProcess", str(os.getpid()),
         ]
-        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
         with log.open("wb") as stream, subprocess.Popen(
             command, cwd=work, env=env, stdin=subprocess.DEVNULL, stdout=stream, stderr=subprocess.STDOUT,
-            creationflags=flags,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         ) as process:
             try:
                 address = _wait(process, log, stopping)

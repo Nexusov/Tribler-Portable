@@ -480,10 +480,10 @@ class DownloadManager(TaskManager):
         if alert_type == "state_update_alert":
             for status in cast("lt.state_update_alert", alert).status:
                 infohash = best_info_hash(status.info_hashes, status.info_hash)
-                if infohash not in self.downloads:
+                download = self.downloads.get(infohash)
+                if download is None:
                     logger.debug("Got state_update for unknown torrent %s", hexlify(infohash))
                     continue
-                download = self.downloads[infohash]
                 if download.config.get_hops() == hops:
                     download.update_lt_status(status)
 

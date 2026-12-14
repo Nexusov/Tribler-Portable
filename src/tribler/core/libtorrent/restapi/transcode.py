@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import subprocess
 import sys
+from io import BufferedReader
 from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 
@@ -86,7 +87,7 @@ class Transcoder:
         response = web.StreamResponse(headers={"Content-Type": "video/mp4", "Cache-Control": "no-store",
                                                "Accept-Ranges": "none"})
         try:
-            assert process.stdout is not None
+            assert isinstance(process.stdout, BufferedReader)
             while request.transport and not request.transport.is_closing():
                 chunk = await asyncio.wait_for(asyncio.to_thread(process.stdout.read1, READ_BYTES), READ_TIMEOUT)
                 if not chunk:

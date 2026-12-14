@@ -113,6 +113,8 @@ class AlertHandlerDict(TypedDict):
     add_torrent_alert: list[Callable[[lt.add_torrent_alert], None]]
     torrent_removed_alert: list[Callable[[lt.torrent_removed_alert], None]]
     read_piece_alert: list[Callable[[lt.read_piece_alert], None]]
+    file_renamed_alert: list[Callable[[lt.file_renamed_alert], None]]
+    file_rename_failed_alert: list[Callable[[lt.file_rename_failed_alert], None]]
 
 
 @lru_cache(maxsize=1)
@@ -159,7 +161,7 @@ class Download(TaskManager):
 
         # Libtorrent status
         self.lt_status: lt.torrent_status | None = None
-        self.error = None
+        self.error: str | None = None
         self.pause_after_next_hashcheck = False
         self.checkpoint_after_next_hashcheck = False
         self.tracker_status: dict[str, tuple[int, str]] = {}  # {url: (num_peers, status_str)}
@@ -180,15 +182,15 @@ class Download(TaskManager):
             torrent_error_alert=[self.on_torrent_error_alert],
             add_torrent_alert=[self.on_add_torrent_alert],
             torrent_removed_alert=[self.on_torrent_removed_alert],
-            read_piece_alert=[self.on_read_piece_alert]
+            read_piece_alert=[self.on_read_piece_alert],
+            file_renamed_alert=[self.on_file_rename],
+            file_rename_failed_alert=[self.on_file_rename],
         )))
 
         self.future_added = self.wait_for_alert("add_torrent_alert", lambda a: a.handle)
         self.future_removed = self.wait_for_alert("torrent_removed_alert")
         self.future_finished = self.wait_for_alert("torrent_finished_alert")
         self.future_metainfo = self.wait_for_alert("metadata_received_alert")
-        self.alert_handlers["file_renamed_alert"].append(self.on_file_rename)
-        self.alert_handlers["file_rename_failed_alert"].append(self.on_file_rename)
 
         if self.download_manager.config.get("libtorrent/check_after_complete"):
             self.register_task("Recheck torrent after finish", self._recheck_after_finish)
