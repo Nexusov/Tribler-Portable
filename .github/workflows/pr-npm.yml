@@ -16,5 +16,5 @@ jobs:
         working-directory: src/tribler/ui
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
-          node --experimental-strip-types --test tests/autosave.test.mjs tests/portable-update.test.mjs
+          node --experimental-strip-types --test tests/*.test.mjs
           npm run build

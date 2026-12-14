@@ -1,7 +1,29 @@
 import type {Settings} from "@/models/settings.model";
 
+export type AdvancedRateLimit = {
+    rate_up: number | null;
+    rate_down: number | null;
+    time: number;
+};
+
+export type RatePoint = {
+    time: number;
+    value: number | null;
+};
+
+export type RateEdit = {
+    value: number | null;
+    time?: number;
+    previous?: RatePoint;
+};
+
+export type ScheduleEdit = RateEdit & {
+    schedule: AdvancedRateLimit[];
+    upload: boolean;
+};
+
 export type RateEditorProps = {
-    updateRates: (value: number | null, time: number) => void;
+    updateRates: (edit: RateEdit) => void;
     flush: () => void;
 };
 

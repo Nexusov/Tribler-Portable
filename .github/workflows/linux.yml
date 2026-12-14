@@ -42,6 +42,7 @@ jobs:
         working-directory: src/tribler/ui
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
+          node --experimental-strip-types --test tests/*.test.mjs
           npm run build
       - name: Build the Linux archive
         run: |

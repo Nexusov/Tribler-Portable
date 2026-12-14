@@ -4,14 +4,16 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Slider} from "@/components/ui/slider";
 import {Settings} from "@/models/settings.model";
-import {useState} from "react";
+import {useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import type {RateEditorProps} from "./types";
+import {applyRateEdit} from "./rateLimits";
+import type {AdvancedRateLimit, RateEdit, RateEditorProps, RatePoint} from "./types";
 import {useSettings} from "./useSettings";
 import {cn, formatBytes} from "@/lib/utils";
 
 import {
     CartesianGrid,
+    DefaultZIndexes,
     getRelativeCoordinate,
     Line,
     LineChart,
@@ -22,13 +24,10 @@ import {
     useYAxisInverseScale,
     XAxis,
     YAxis,
+    ZIndexLayer,
 } from "recharts";
 
-interface AdvancedRateLimit {
-    rate_up: number | null;
-    rate_down: number | null;
-    time: number;
-}
+const DEFAULT_CHART_MAX = 100_000_000;
 
 /**
  * For each half hour in the day (48 points for 24 hours), create a AdvancedRateLimit instance.
@@ -53,6 +52,7 @@ function getRateLimitsFor(settings: Settings, hops: string) {
 }
 
 function RateEditor({updateRates, flush}: RateEditorProps) {
+    const previous = useRef<RatePoint | null>(null);
     const plot = usePlotArea();
     const timeAt = useXAxisInverseScale();
     const rateAt = useYAxisInverseScale();
@@ -63,8 +63,8 @@ function RateEditor({updateRates, flush}: RateEditorProps) {
 
     const {x, y, width, height} = plot;
 
-    function draw(event: React.PointerEvent<SVGRectElement>) {
-        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+    const draw = (event: React.PointerEvent<SVGRectElement>) => {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId) || !event.buttons) {
             return;
         }
 
@@ -74,13 +74,15 @@ function RateEditor({updateRates, flush}: RateEditorProps) {
             return;
         }
 
-        const time = timeAt?.(x + relativeX);
-        const rate = rateAt?.(y + relativeY);
+        const time = timeAt(x + relativeX);
+        const rate = rateAt(y + relativeY);
 
         if (typeof time === "number" && typeof rate === "number") {
-            updateRates(event.buttons === 2 ? null : Math.max(1, Math.floor(rate)), time);
+            const point = {time, value: event.buttons === 2 ? null : Math.max(1, Math.floor(rate))};
+            updateRates({...point, previous: previous.current ?? undefined});
+            previous.current = point;
         }
-    }
+    };
 
     return (
         <rect
@@ -99,7 +101,10 @@ function RateEditor({updateRates, flush}: RateEditorProps) {
                 draw(event);
             }}
             onPointerMove={draw}
-            onLostPointerCapture={flush}
+            onLostPointerCapture={() => {
+                previous.current = null;
+                flush();
+            }}
             onContextMenu={(event) => event.preventDefault()}
         />
     );
@@ -111,23 +116,22 @@ export default function Bandwith() {
 
     const [hops, setHops] = useState<number>(0);
     const data = settings && getRateLimitsFor(settings, String(hops));
+    const maxRate = data?.reduce(
+        (max, {rate_up, rate_down}) => Math.max(max, rate_up ?? 0, rate_down ?? 0),
+        DEFAULT_CHART_MAX
+    );
     const [uploadSelected, setUploadSelected] = useState<boolean>(true);
 
     const hopsTranslations = [t("Metadata"), t("ZeroHops"), t("OneHop"), t("TwoHops"), t("ThreeHops")];
 
-    function updateRates(value: number | null, time?: number) {
+    function updateRates(edit: RateEdit) {
         if (!settings || !data) {
             return;
         }
 
-        const rates = data.map((item) => {
-            const update = time === undefined || item.time === time;
-            return [
-                update && uploadSelected ? value : item.rate_up,
-                update && !uploadSelected ? value : item.rate_down,
-            ];
-        });
-        const update = time === undefined ? setSettings : editSettings;
+        const rates = applyRateEdit({schedule: data, upload: uploadSelected, ...edit});
+        const update = edit.time === undefined ? setSettings : editSettings;
+
         update({
             ...settings,
             libtorrent: {
@@ -317,7 +321,9 @@ export default function Bandwith() {
                                         tick={{fill: "rgb(from hsl(var(--foreground)) r g b)"}}
                                     />
                                     <YAxis
-                                        domain={[0, 100000000]}
+                                        allowDataOverflow
+                                        domain={[0, maxRate ?? DEFAULT_CHART_MAX]}
+                                        width="auto"
                                         tickFormatter={(tick) => `${formatBytes(tick)}/s`}
                                         tick={{fill: "rgb(from hsl(var(--foreground)) r g b)"}}
                                     />
@@ -360,16 +366,18 @@ export default function Bandwith() {
                                         stroke="rgb(from hsl(var(--muted-foreground)) r g b)"
                                         activeDot={false}
                                     />
-                                    <RateEditor updateRates={updateRates} flush={flush} />
+                                    <ZIndexLayer zIndex={DefaultZIndexes.activeDot + 1}>
+                                        <RateEditor updateRates={updateRates} flush={flush} />
+                                    </ZIndexLayer>
                                 </LineChart>
                             </ResponsiveContainer>
                         </div>
 
                         <div className="w-full flex flex-row flex-wrap justify-center">
-                            <Button className="m-2" onClick={() => updateRates(1)}>
+                            <Button className="m-2" onClick={() => updateRates({value: 1})}>
                                 MIN
                             </Button>
-                            <Button className="m-2" onClick={() => updateRates(null)}>
+                            <Button className="m-2" onClick={() => updateRates({value: null})}>
                                 MAX
                             </Button>
                         </div>
