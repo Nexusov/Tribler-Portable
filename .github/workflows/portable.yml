@@ -59,6 +59,8 @@ jobs:
           python -B build/portable/transfer_check.py "transfer-test/Tribler Portable/lib"
       - name: Test HTTP tracker discovery through two local hops
         run: python -B build/portable/check_tunnels.py "transfer-test/Tribler Portable/lib"
+      - name: Check automatic uTP recovery after packet loss
+        run: python -B build/portable/check_mtu.py "transfer-test/Tribler Portable/lib"
       - uses: actions/upload-artifact@v4
         with:
           name: Tribler-Portable-Windows-x64

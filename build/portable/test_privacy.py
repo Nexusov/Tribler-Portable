@@ -53,6 +53,19 @@ class StrictDownloadTests(unittest.IsolatedAsyncioTestCase):
         (manager.state_dir / "lt.state").write_bytes(lt.bencode(saved.save_state()))
         session = manager.create_session()
         self.assertEqual("127.0.0.1:49161,[::1]:49162", session.get_settings()["listen_interfaces"])
+        self.assertEqual(lt.default_settings()["peer_timeout"], session.get_settings()["peer_timeout"])
+
+    async def test_tunnel_keepalives_preserve_proxy_only_transport(self) -> None:
+        self.settings.set("libtorrent/dht", False)
+        session = self.manager.create_session(1)
+        settings = session.get_settings()
+        self.assertEqual(80, settings["peer_timeout"])
+        self.assertTrue(settings["anonymous_mode"])
+        self.assertTrue(settings["proxy_peer_connections"])
+        self.assertTrue(settings["proxy_tracker_connections"])
+        self.assertTrue(settings["enable_outgoing_utp"])
+        self.assertFalse(settings["enable_outgoing_tcp"])
+        self.assertFalse(settings["enable_incoming_tcp"])
 
     async def test_only_retry_failed_http_announces(self) -> None:
         task = Mock()

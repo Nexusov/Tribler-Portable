@@ -131,6 +131,7 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         seeder_config = MockTriblerConfigManager()
         seeder_config.configuration = deepcopy(seeder_config.configuration)
         seeder_config.set("libtorrent/listen_interface", "127.0.0.1")
+        seeder_config.set("libtorrent/port", 0)
         seeder_config.set("libtorrent/dht", False)
         seeder_config.set("libtorrent/upnp", False)
         seeder_config.set("libtorrent/natpmp", False)

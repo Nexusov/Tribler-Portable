@@ -9,6 +9,7 @@ from pathlib import Path
 # IPv4/UDP, IPv8 prefix, data cell header and two encryption layers.
 PAYLOAD_LIMIT = 1500 - 28 - 22 - 22 - 2 * 24
 RETRY_WINDOW = 1300
+RETRY_DEADLINE = 60
 
 
 class DatagramLink(asyncio.DatagramProtocol):
@@ -20,6 +21,7 @@ class DatagramLink(asyncio.DatagramProtocol):
         self.windows: list[int] = []
         self.missing_sequence: bytes | None = None
         self.saw_loss = asyncio.Event()
+        self.retried = asyncio.Event()
 
     def connection_made(self, transport: asyncio.DatagramTransport) -> None:
         self.transport = transport
@@ -42,6 +44,8 @@ class DatagramLink(asyncio.DatagramProtocol):
 
         self.client = address
         if packet[0] == 0x41:  # uTP SYN
+            if self.saw_loss.is_set():
+                self.retried.set()
             self.windows.append(0)
         elif packet[0] in (0x01, 0x21) and self.windows:
             window = int.from_bytes(packet[12:16], "big")
@@ -81,7 +85,8 @@ if __name__ == "__main__":
             handle.connect_peer(transport.get_extra_info("sockname"))
             await asyncio.wait_for(link.saw_loss.wait(), timeout=10)
             # Let libtorrent reconnect on its own without pausing or re-adding the peer.
-            await asyncio.wait_for(download.wait_for_status(tunnels.DownloadStatus.SEEDING), timeout=105)
+            await asyncio.wait_for(link.retried.wait(), timeout=RETRY_DEADLINE)
+            await asyncio.wait_for(download.wait_for_status(tunnels.DownloadStatus.SEEDING), timeout=45)
             self.assertGreaterEqual(len(link.windows), 2)
             self.assertGreater(link.windows[0], RETRY_WINDOW)
             self.assertGreater(link.windows[-1], 0)

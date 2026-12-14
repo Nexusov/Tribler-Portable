@@ -41,6 +41,7 @@ if TYPE_CHECKING:
 
 
 SOCKS5_PROXY_DEF = 2
+TUNNEL_PEER_TIMEOUT = 80
 
 LTSTATE_FILENAME = "lt.state"
 METAINFO_CACHE_PERIOD = 5 * 60
@@ -371,6 +372,9 @@ class DownloadManager(TaskManager):
             settings["enable_incoming_utp"] = True
             settings["enable_outgoing_tcp"] = False
             settings["enable_incoming_tcp"] = False
+            # libtorrent sends a keepalive halfway through this interval. Probe a stalled
+            # uTP stream sooner while allowing the remote peer its usual 60s keepalive.
+            settings["peer_timeout"] = TUNNEL_PEER_TIMEOUT
             settings["anonymous_mode"] = True
             settings["force_proxy"] = True
             settings["proxy_tracker_connections"] = True
