@@ -4,18 +4,22 @@ import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Slider} from "@/components/ui/slider";
 import {Settings} from "@/models/settings.model";
-import {useRef, useState} from "react";
+import {useState} from "react";
 import {useTranslation} from "react-i18next";
+import type {RateEditorProps} from "./types";
 import {useSettings} from "./useSettings";
 import {cn, formatBytes} from "@/lib/utils";
 
 import {
     CartesianGrid,
-    DefaultTooltipContent,
+    getRelativeCoordinate,
     Line,
     LineChart,
     ResponsiveContainer,
     Tooltip,
+    usePlotArea,
+    useXAxisInverseScale,
+    useYAxisInverseScale,
     XAxis,
     YAxis,
 } from "recharts";
@@ -48,15 +52,66 @@ function getRateLimitsFor(settings: Settings, hops: string) {
     return initChartData();
 }
 
+function RateEditor({updateRates, flush}: RateEditorProps) {
+    const plot = usePlotArea();
+    const timeAt = useXAxisInverseScale();
+    const rateAt = useYAxisInverseScale();
+
+    if (!plot || !timeAt || !rateAt) {
+        return null;
+    }
+
+    const {x, y, width, height} = plot;
+
+    function draw(event: React.PointerEvent<SVGRectElement>) {
+        if (!event.currentTarget.hasPointerCapture(event.pointerId)) {
+            return;
+        }
+
+        const {relativeX, relativeY} = getRelativeCoordinate(event);
+
+        if (relativeX < 0 || relativeY < 0 || relativeX > width || relativeY > height) {
+            return;
+        }
+
+        const time = timeAt?.(x + relativeX);
+        const rate = rateAt?.(y + relativeY);
+
+        if (typeof time === "number" && typeof rate === "number") {
+            updateRates(event.buttons === 2 ? null : Math.max(1, Math.floor(rate)), time);
+        }
+    }
+
+    return (
+        <rect
+            x={x}
+            y={y}
+            width={width}
+            height={height}
+            fill="transparent"
+            className="touch-none select-none"
+            onPointerDown={(event) => {
+                if (!event.isPrimary || (event.button !== 0 && event.button !== 2)) {
+                    return;
+                }
+
+                event.currentTarget.setPointerCapture(event.pointerId);
+                draw(event);
+            }}
+            onPointerMove={draw}
+            onLostPointerCapture={flush}
+            onContextMenu={(event) => event.preventDefault()}
+        />
+    );
+}
+
 export default function Bandwith() {
     const {t} = useTranslation();
     const {settings, setSettings, editSettings, flush} = useSettings();
 
     const [hops, setHops] = useState<number>(0);
-    const lineChart = useRef<any>(null);
     const data = settings && getRateLimitsFor(settings, String(hops));
     const [uploadSelected, setUploadSelected] = useState<boolean>(true);
-    const [mouseDown, setMouseDown] = useState<boolean>(false);
 
     const hopsTranslations = [t("Metadata"), t("ZeroHops"), t("OneHop"), t("TwoHops"), t("ThreeHops")];
 
@@ -83,24 +138,6 @@ export default function Bandwith() {
                 },
             },
         });
-    }
-
-    function handleEvent(event: React.MouseEvent<Element, MouseEvent>) {
-        const chart = lineChart.current;
-
-        if (!chart || typeof chart.state.activeLabel !== "number") {
-            return;
-        }
-
-        if (mouseDown || event.type === "mousedown") {
-            const drawAreaHeight = chart.state.prevHeight - chart.state.offset.top - chart.state.offset.bottom;
-            const pressedValue =
-                (chart.state.yAxisMap[0].domain[1] *
-                    (drawAreaHeight - chart.state.activeCoordinate.y + chart.props.margin.top - 1)) /
-                drawAreaHeight;
-            const newValue = event.buttons === 2 ? null : Math.max(1, Math.floor(pressedValue));
-            updateRates(newValue, chart.state.activeLabel);
-        }
     }
 
     function toggleAdvancedSettings() {
@@ -269,23 +306,9 @@ export default function Bandwith() {
                             </label>
                         </div>
 
-                        <div
-                            onMouseMove={handleEvent}
-                            onMouseDown={(e) => {
-                                setMouseDown(true);
-                                handleEvent(e);
-                            }}
-                            onMouseUp={() => {
-                                setMouseDown(false);
-                                flush();
-                            }}
-                            onContextMenu={(e) => e.preventDefault()}
-                            className="w-full grid place-items-center">
+                        <div className="w-full grid place-items-center">
                             <ResponsiveContainer width="95%" aspect={3}>
-                                <LineChart
-                                    data={data}
-                                    ref={lineChart}
-                                    margin={{top: 20, right: 10, left: 10, bottom: 5}}>
+                                <LineChart data={data} margin={{top: 20, right: 10, left: 10, bottom: 5}}>
                                     <XAxis
                                         dataKey="time"
                                         tickFormatter={(tick) =>
@@ -305,13 +328,17 @@ export default function Bandwith() {
                                             borderColor: "var(--color-border-2)",
                                             color: "rgb(from hsl(var(--foreground)) r g b)",
                                         }}
-                                        labelFormatter={(tick) =>
-                                            `${Math.floor((tick % 13) + (tick >= 13 ? 1 : 0) + (tick < 1 ? 12 : 0))}:` +
-                                            `${60 * (tick % 1)}`.padStart(2, "0") +
-                                            ` ${tick >= 12 ? "P" : "A"}M`
-                                        }
+                                        labelFormatter={(tick) => {
+                                            if (typeof tick !== "number") {
+                                                return tick;
+                                            }
+
+                                            const hour = Math.floor(tick) % 12 || 12;
+                                            const minutes = Number.isInteger(tick) ? "00" : "30";
+                                            return `${hour}:${minutes} ${tick >= 12 ? "PM" : "AM"}`;
+                                        }}
                                         formatter={(rate, lineName, props) => [
-                                            `${formatBytes(rate as number)}/s`,
+                                            typeof rate === "number" ? `${formatBytes(rate)}/s` : "∞",
                                             (props.dataKey == "rate_up" ? t("UploadRate") : t("DownloadRate")) + ": ",
                                         ]}
                                         separator=""
@@ -333,6 +360,7 @@ export default function Bandwith() {
                                         stroke="rgb(from hsl(var(--muted-foreground)) r g b)"
                                         activeDot={false}
                                     />
+                                    <RateEditor updateRates={updateRates} flush={flush} />
                                 </LineChart>
                             </ResponsiveContainer>
                         </div>

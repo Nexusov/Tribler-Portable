@@ -1,5 +1,10 @@
 import type {Settings} from "@/models/settings.model";
 
+export type RateEditorProps = {
+    updateRates: (value: number | null, time: number) => void;
+    flush: () => void;
+};
+
 export type AutosaveOptions = {
     initial: Settings;
     valid: (changes: Partial<Settings>, next: Settings) => boolean;
