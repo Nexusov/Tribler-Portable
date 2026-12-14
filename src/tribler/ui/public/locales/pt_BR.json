@@ -1,4 +1,22 @@
 {
+    "PortableUpdate": "Atualizar",
+    "PortableUpdating": "Atualizando…",
+    "PortableUpdateTitle": "Instalar o Tribler {{version}}?",
+    "PortableUpdateDescription": "O Tribler será reiniciado na mesma pasta. Suas configurações, seu histórico e seus downloads serão mantidos.",
+    "PortableRetry": "Tentar novamente",
+    "PortableVersionKept": "A versão atual foi mantida.",
+    "PortableUpdateIssue": {
+        "network": "Não foi possível conectar ao GitHub para atualizar.",
+        "timeout": "O GitHub não respondeu a tempo.",
+        "limited": "Limite de solicitações do GitHub atingido. Tente mais tarde.",
+        "invalid": "Não foi possível verificar a versão.",
+        "storage": "Confira o espaço livre e as permissões de gravação.",
+        "install": "Não foi possível instalar a atualização.",
+        "local": "Não foi possível consultar o status da atualização no Tribler.",
+        "unknown": "Atualização indisponível."
+    },
+    "PortableRestarting": "Reiniciando o Tribler",
+    "PortableRestartHint": "Você pode fechar esta aba. Se uma nova aba não abrir, inicie o Tribler novamente.",
     "SearchPlaceholder": "Procure por seu conteúdo favorito",
     "Infohash": "Infohash",
     "Downloads": "Downloads",

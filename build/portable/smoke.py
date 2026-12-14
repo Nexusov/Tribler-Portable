@@ -95,6 +95,55 @@ def running(root: Path):
             process.wait()
 
 
+def check_update(root: Path, archive: Path) -> None:
+    """Run the actual worker and relaunch from the same directory with an offline release fixture."""
+    from unittest.mock import patch
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
+    from tribler.core import portable_install, portable_release
+
+    version = root / "portable-version.txt"
+    tag = version.read_text().strip()
+    version.write_text("v0.0.1")
+    trackers = root / "My files/trackers.txt"
+    trackers.parent.mkdir()
+    trackers.write_bytes(PAYLOAD)
+    release = portable_release.Release(tag, "https://example.invalid", "sha256:" + hashlib.sha256(
+        archive.read_bytes()).hexdigest(), archive.stat().st_size)
+    with patch.object(portable_release, "urlopen", return_value=archive.open("rb")):
+        work = portable_install.prepare(root, release)
+    runner = work / "runner" / portable_install.LAUNCHER
+    subprocess.run([runner, "--finish-portable-update", "--server"], cwd=runner.parent, check=True, timeout=120)
+    ready = root / "Temp/ready"
+    assert ready.exists()
+    client = Client(root)
+    try:
+        assert version.read_text().strip() == tag
+        assert not (root / "Temp/update-failed").exists()
+        assert trackers.read_bytes() == PAYLOAD
+        state = json.loads(client.request("/api/portable-update"))["state"]
+        assert state in {"checking", "current", "available", "error"}
+        client.verify_download()
+    finally:
+        client.request("/api/shutdown", "PUT")
+        deadline = time.monotonic() + TIMEOUT
+        while ready.exists() and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert not ready.exists()
+        if sys.platform == "win32":
+            # The relaunched process is not our child. Wait for its executable to unlock.
+            launcher = root / portable_install.LAUNCHER
+            while True:
+                try:
+                    launcher.rename(root / "closed.exe").rename(launcher)
+                    break
+                except PermissionError:
+                    if time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.1)
+    print("In-place update, relaunch and resume passed.")
+
+
 def smoke(archive: Path) -> None:
     with tempfile.TemporaryDirectory() as work:
         # Windows runners may expose TEMP via a DOS short name such as RUNNER~1.
@@ -134,6 +183,8 @@ def smoke(archive: Path) -> None:
         if sys.platform == "linux":
             subprocess.run([root / "Maintenance.sh", "backup"], check=True, timeout=TIMEOUT)
         identity = (root / "Data/ec_multichain.pem").read_bytes()
+        if "--update" in sys.argv:
+            check_update(root, archive)
         moved = root.rename(base / "Перенос 100%")
         with running(moved) as second:
             assert (moved / "Data/ec_multichain.pem").read_bytes() == identity

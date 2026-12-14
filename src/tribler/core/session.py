@@ -37,6 +37,7 @@ from tribler.core.restapi.events_endpoint import EventsEndpoint
 from tribler.core.restapi.file_endpoint import FileEndpoint
 from tribler.core.restapi.ipv8_endpoint import IPv8RootEndpoint
 from tribler.core.restapi.logging_endpoint import LoggingEndpoint
+from tribler.core.restapi.portable_update_endpoint import PortableUpdateEndpoint
 from tribler.core.restapi.rest_manager import RESTManager
 from tribler.core.restapi.settings_endpoint import SettingsEndpoint
 from tribler.core.restapi.shutdown_endpoint import ShutdownEndpoint
@@ -44,6 +45,7 @@ from tribler.core.restapi.statistics_endpoint import StatisticsEndpoint
 from tribler.core.restapi.webui_endpoint import WebUIEndpoint
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from socket import socket
     from types import TracebackType
 
@@ -102,7 +104,7 @@ class Session:
     A session manager that manages all components.
     """
 
-    def __init__(self, config: TriblerConfigManager) -> None:
+    def __init__(self, config: TriblerConfigManager, portable_root: Path | None = None) -> None:
         """
         Create a new session without initializing any components yet.
         """
@@ -134,6 +136,7 @@ class Session:
 
         # REST
         self.rest_manager = RESTManager(self.config)
+        self.portable_update = PortableUpdateEndpoint(portable_root, self.shutdown_event)
 
         # Optional globals, set by components:
         self.mds: MetadataStore | None = None
@@ -164,6 +167,7 @@ class Session:
         self.rest_manager.add_endpoint(LibTorrentEndpoint(self.download_manager))
         self.rest_manager.add_endpoint(SettingsEndpoint(self.config, self.download_manager))
         self.rest_manager.add_endpoint(ShutdownEndpoint(self))
+        self.rest_manager.add_endpoint(self.portable_update)
         self.rest_manager.add_endpoint(StatisticsEndpoint())
         self.rest_manager.add_endpoint(TorrentInfoEndpoint(self.download_manager))
 
@@ -273,3 +277,4 @@ class Session:
         # Stop communication with the GUI
         self.notifier.notify(Notification.tribler_shutdown_state, state="Shutting down GUI connection. Going dark.")
         await self.rest_manager.stop()
+        self.portable_update.after_shutdown()

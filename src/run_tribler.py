@@ -338,7 +338,7 @@ async def main(portable_root: Path | None = None) -> bool:
         from tribler.core.session import Session
 
         logger.info("Creating session. API port: %d.", config.get("api/http_port"))
-        session = Session(config)
+        session = Session(config, portable_root=portable_root)
 
         server_url, initial_message = (None, None) if portable_root else await session.find_api_server()
 

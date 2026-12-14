@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import sys
 import tarfile
 import unittest
 from contextlib import nullcontext, redirect_stderr, redirect_stdout
@@ -10,11 +11,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
+here = Path(__file__).resolve().parent
+sys.path[:0] = [str(here), str(here.parents[2] / "src")]
 import maintenance
 
 
 class MaintenanceTests(unittest.TestCase):
     def setUp(self) -> None:
+        self.enterContext(patch.object(maintenance.portable_release, "WINDOWS", False))
         temp = TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.base = Path(temp.name).resolve()
@@ -45,7 +49,9 @@ class MaintenanceTests(unittest.TestCase):
     def release(self, *extra: tarfile.TarInfo, version: str = "v1.1.2") -> dict:
         stream = io.BytesIO()
         with tarfile.open(fileobj=stream, mode="w:gz") as archive:
-            for name, content in {"tribler": b"new", "portable.ini": b"", "portable-version.txt": version.encode()}.items():
+            files = {"tribler": b"new", "portable.ini": b"", "portable-version.txt": version.encode(),
+                     "lib/library.zip": b"lib"}
+            for name, content in files.items():
                 item = tarfile.TarInfo(f"Tribler Portable/{name}")
                 item.mode = 0o755
                 item.size = len(content)
@@ -61,8 +67,9 @@ class MaintenanceTests(unittest.TestCase):
         return {"draft": False, "prerelease": False, "tag_name": "v1.1.2", "assets": [self.asset]}
 
     def update(self, release: dict, ok: bool = False) -> None:
-        with patch.object(maintenance, "urlopen", side_effect=[io.BytesIO(json.dumps(release).encode()),
-                                                               io.BytesIO(self.archive)]):
+        with patch.object(maintenance.portable_release, "urlopen", side_effect=[
+            io.BytesIO(json.dumps(release).encode()), io.BytesIO(self.archive),
+        ]):
             self.invoke("update", ok=ok)
         self.assertEqual(self.target.exists(), ok)
         self.assertEqual((self.root / "tribler").read_bytes(), b"old")

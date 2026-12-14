@@ -39,7 +39,7 @@ jobs:
         working-directory: src/tribler/ui
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
-          node --experimental-strip-types --test tests/autosave.test.mjs
+          node --experimental-strip-types --test tests/autosave.test.mjs tests/portable-update.test.mjs
           npm run build
       - name: Fetch upstream Windows package
         run: Invoke-WebRequest https://github.com/Tribler/tribler/releases/download/v8.4.3/Tribler_8.4.3_x64.exe -OutFile Tribler_8.4.3_x64.exe
@@ -51,8 +51,8 @@ jobs:
           $zip = "output/Tribler-Portable-$($tag.Substring(1))-win-x64.zip"
           "PACKAGE=$zip" >> $env:GITHUB_ENV
           python -B build/portable/build.py Tribler_8.4.3_x64.exe $zip
-      - name: Test launch, relocation and resume
-        run: python -B build/portable/smoke.py $env:PACKAGE
+      - name: Test launch, in-place update, relocation and resume
+        run: python -B build/portable/smoke.py $env:PACKAGE --update
       - name: Verify interrupted loopback transfer
         run: |
           Expand-Archive -LiteralPath $env:PACKAGE -DestinationPath transfer-test

@@ -12,6 +12,9 @@ import {HamburgerMenuIcon} from "@radix-ui/react-icons";
 import {AddTorrent} from "../add-torrent";
 import {useTranslation} from "react-i18next";
 import {Footer} from "./Footer";
+import {portableVersion} from "@/config/app";
+import type {PortableUpdateStatus} from "@/models/portable-update.types";
+import {PortableUpdate} from "./PortableUpdate";
 
 export function SideLayout() {
     const {t} = useTranslation();
@@ -33,10 +36,11 @@ export function SideLayout() {
     });
     const [showNav, setShowNav] = useState(false);
     const [exitCount, setExitCount] = useState<number>();
+    const [update, setUpdate] = useState<PortableUpdateStatus>({state: "checking", version: null});
 
     return (
         <div className="min-w-0 flex-grow flex flex-col">
-            <Header />
+            <Header updating={update.state === "restarting"} />
             <div className="flex-grow container px-0 flex flex-col md:flex-row md:space-x-4 lg:space-x-4 md:pl-6">
                 <div>
                     <div className="pt-6 md:hidden">
@@ -49,7 +53,10 @@ export function SideLayout() {
                         </Button>
                     </div>
                     <aside
-                        className={cn("md:-mx-4 md:w-[16rem] border-r h-full pr-2", showNav ? "" : "hidden md:block")}>
+                        className={cn(
+                            "md:-mx-4 md:w-[16rem] border-r md:h-full pr-2 flex-col",
+                            showNav ? "flex" : "hidden md:flex"
+                        )}>
                         <Accordion
                             type="single"
                             collapsible
@@ -150,6 +157,7 @@ export function SideLayout() {
                                     )}
                             </nav>
                         </Accordion>
+                        {portableVersion && <PortableUpdate update={update} onChange={setUpdate} />}
                     </aside>
                 </div>
                 <div className="min-w-0 flex-grow flex flex-col">

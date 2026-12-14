@@ -9,6 +9,7 @@ import axios, {AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, Int
 import {ErrorDict, formatAxiosError, handleHTTPError} from "./reporting";
 import {DirspaceStatistics, TriblerStatistics} from "@/models/statistics.model";
 import {Health} from "@/models/health.model";
+import type {PortableUpdateStatus} from "@/models/portable-update.types";
 
 export type QueueOperation = "queue_up" | "queue_top" | "queue_down" | "queue_bottom";
 
@@ -498,6 +499,19 @@ export class TriblerService {
     }
 
     // Versions
+    async getPortableUpdate(signal: AbortSignal): Promise<PortableUpdateStatus> {
+        return (await this.http.get<PortableUpdateStatus>("/portable-update", {signal})).data;
+    }
+
+    async requestPortableUpdate(version: string | null): Promise<PortableUpdateStatus> {
+        const confirmation = version ? {version} : {};
+        const response = await this.http.put<PortableUpdateStatus>("/portable-update", confirmation, {
+            xsrfCookieName: "api_key",
+            xsrfHeaderName: "X-Api-Key",
+        });
+        return response.data;
+    }
+
     async getVersion(): Promise<undefined | ErrorDict | string> {
         try {
             return (await this.http.get(`/versioning/versions/current`)).data.version;

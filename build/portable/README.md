@@ -58,6 +58,19 @@ Close the player before changing file selection. For browser playback of unsuppo
 put a trusted FFmpeg build with libx264 and AAC support in `tools/ffmpeg.exe` on Windows or `tools/ffmpeg` on Linux.
 Conversion requires a completed file and does not support seeking. FFmpeg is optional and is not included.
 
+## Update in place
+
+On startup, Tribler checks GitHub for a newer stable release for your system. This HTTPS request goes directly
+to GitHub, outside the torrent tunnels. It does not include your settings, torrents or tracker addresses.
+
+Choose **Update** at the bottom of the sidebar and confirm. Transfers continue while the archive downloads.
+Tribler checks its size and SHA-256 digest, saves your session and restarts in the same folder.
+The updater leaves `Data`, `Downloads`, `tools` and custom download folders in place.
+
+If GitHub is blocked or too slow, the current version keeps running. Retry after the connection recovers.
+You can also transfer a [Tribler Portable release archive](https://github.com/Nexusov/Tribler-Portable/releases)
+from another computer and follow the manual steps below.
+
 ## Maintenance
 
 Quit the app first. On Linux, run these commands from the extracted folder.

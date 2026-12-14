@@ -1,4 +1,22 @@
 {
+    "PortableUpdate": "Обновить",
+    "PortableUpdating": "Обновление…",
+    "PortableUpdateTitle": "Установить Tribler {{version}}?",
+    "PortableUpdateDescription": "Tribler перезапустится из той же папки. Все настройки, история и загрузки сохранятся.",
+    "PortableRetry": "Повторить",
+    "PortableVersionKept": "Текущая версия сохранена.",
+    "PortableUpdateIssue": {
+        "network": "Не удалось подключиться к GitHub.",
+        "timeout": "GitHub не ответил вовремя.",
+        "limited": "Лимит запросов GitHub исчерпан. Попробуйте позже.",
+        "invalid": "Не удалось проверить релиз.",
+        "storage": "Проверьте свободное место и права на запись.",
+        "install": "Не удалось установить обновление.",
+        "local": "Не удалось получить статус обновления от Tribler.",
+        "unknown": "Обновление недоступно."
+    },
+    "PortableRestarting": "Перезапуск Tribler",
+    "PortableRestartHint": "Эту вкладку можно закрыть. Если новая вкладка не откроется, запустите Tribler ещё раз.",
     "WaitingForExit": "Ожидание туннеля",
     "FindingExits": "Поиск выходов",
     "BuildingTunnel": "Создание туннеля",

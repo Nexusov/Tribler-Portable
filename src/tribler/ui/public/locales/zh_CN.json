@@ -1,4 +1,22 @@
 {
+    "PortableUpdate": "更新",
+    "PortableUpdating": "正在更新…",
+    "PortableUpdateTitle": "安装 Tribler {{version}}？",
+    "PortableUpdateDescription": "Tribler 将从原文件夹重新启动。设置、历史记录和下载内容都会保留。",
+    "PortableRetry": "重试",
+    "PortableVersionKept": "当前版本已保留。",
+    "PortableUpdateIssue": {
+        "network": "无法连接到 GitHub 获取更新。",
+        "timeout": "GitHub 响应超时。",
+        "limited": "已达到 GitHub 请求上限，请稍后重试。",
+        "invalid": "无法验证发布版本。",
+        "storage": "请检查可用空间和写入权限。",
+        "install": "无法安装更新。",
+        "local": "无法从 Tribler 获取更新状态。",
+        "unknown": "更新不可用。"
+    },
+    "PortableRestarting": "正在重启 Tribler",
+    "PortableRestartHint": "可以关闭此标签页。如果未打开新标签页，请再次启动 Tribler。",
     "SearchPlaceholder": "搜索你喜欢的内容",
     "Infohash": "散列值",
     "Downloads": "下载",

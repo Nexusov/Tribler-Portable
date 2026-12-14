@@ -1,4 +1,22 @@
 {
+    "PortableUpdate": "Update",
+    "PortableUpdating": "Updating…",
+    "PortableUpdateTitle": "Install Tribler {{version}}?",
+    "PortableUpdateDescription": "Tribler will restart in the same folder. Your settings, history and downloads will be kept.",
+    "PortableRetry": "Retry",
+    "PortableVersionKept": "Your current version is unchanged.",
+    "PortableUpdateIssue": {
+        "network": "Cannot reach GitHub for updates.",
+        "timeout": "GitHub did not respond in time.",
+        "limited": "GitHub request limit reached. Try later.",
+        "invalid": "Could not verify the release.",
+        "storage": "Check free space and write permissions.",
+        "install": "Could not install the update.",
+        "local": "Could not get the update status from Tribler.",
+        "unknown": "Update unavailable."
+    },
+    "PortableRestarting": "Restarting Tribler",
+    "PortableRestartHint": "You can close this tab. If a new tab doesn’t open, launch Tribler again.",
     "WaitingForExit": "Waiting for tunnel",
     "FindingExits": "Finding exits",
     "BuildingTunnel": "Building tunnel",

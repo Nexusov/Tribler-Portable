@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import asyncio
-import errno
 import os
 import sys
 import tempfile
@@ -11,10 +10,7 @@ import webbrowser
 from pathlib import Path
 
 if sys.platform == "win32":
-    import msvcrt
     import win32api
-else:
-    import fcntl
 
 START_TIMEOUT = 60
 POLL_INTERVAL = 0.1
@@ -55,7 +51,15 @@ def forward(root: Path, ready: Path) -> None:
 
 
 def launch() -> None:
+    from tribler.portable_lock import instance_lock
+
     root = Path(sys.executable).resolve().parent
+    if sys.argv[1:2] == ["--finish-portable-update"]:
+        from tribler.core.portable_install import finish
+
+        finish(root, server="--server" in sys.argv)
+        return
+
     if not (root / "portable.ini").is_file():
         raise FileNotFoundError("Extract the entire Tribler Portable archive before starting the application.")
 
@@ -74,16 +78,8 @@ def launch() -> None:
     if sys.platform == "win32":
         asyncio.set_event_loop_policy(asyncio.WindowsSelectorEventLoopPolicy())
 
-    with (temp / "instance.lock").open("a+b") as lock:
-        lock.seek(0)
-        try:
-            if sys.platform == "win32":
-                msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            if error.errno not in (errno.EACCES, errno.EAGAIN):
-                raise
+    with instance_lock(temp) as acquired:
+        if not acquired:
             forward(root, ready)
             return
 

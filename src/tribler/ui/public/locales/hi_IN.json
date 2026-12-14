@@ -1,4 +1,22 @@
 {
+    "PortableUpdate": "अपडेट करें",
+    "PortableUpdating": "अपडेट हो रहा है…",
+    "PortableUpdateTitle": "Tribler {{version}} इंस्टॉल करें?",
+    "PortableUpdateDescription": "Tribler उसी फ़ोल्डर से फिर शुरू होगा। आपकी सेटिंग, इतिहास और डाउनलोड सुरक्षित रहेंगे।",
+    "PortableRetry": "फिर कोशिश करें",
+    "PortableVersionKept": "आपका मौजूदा संस्करण नहीं बदला है।",
+    "PortableUpdateIssue": {
+        "network": "अपडेट के लिए GitHub से कनेक्ट नहीं हो पाया।",
+        "timeout": "GitHub ने समय पर जवाब नहीं दिया।",
+        "limited": "GitHub की अनुरोध सीमा पूरी हो गई। बाद में कोशिश करें।",
+        "invalid": "रिलीज़ की पुष्टि नहीं हो सकी।",
+        "storage": "खाली जगह और लिखने की अनुमति जाँचें।",
+        "install": "अपडेट इंस्टॉल नहीं हुआ।",
+        "local": "Tribler से अपडेट की स्थिति नहीं मिली।",
+        "unknown": "अपडेट उपलब्ध नहीं है।"
+    },
+    "PortableRestarting": "Tribler फिर शुरू हो रहा है",
+    "PortableRestartHint": "आप यह टैब बंद कर सकते हैं। अगर नया टैब नहीं खुलता है तो Tribler फिर से शुरू करें।",
     "SearchPlaceholder": "अपने पसंदीदा प्रस्तुति की खोज करें",
     "Infohash": "सूचना हैश",
     "Downloads": "डाउनलोड्स",

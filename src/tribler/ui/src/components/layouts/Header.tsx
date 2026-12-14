@@ -17,8 +17,9 @@ import {Ban, Loader} from "lucide-react";
 import {useTranslation} from "react-i18next";
 import {ScrollArea} from "../ui/scroll-area";
 import {EasyTooltip} from "../ui/tooltip";
+import type {HeaderProps} from "./types";
 
-export function Header() {
+export function Header({updating = false}: HeaderProps) {
     const [online, setOnline] = useState<boolean>(true);
     const [shutdownLogs, setShutdownLogs] = useState<string[]>([]);
     const logsEndRef = useRef<null | HTMLDivElement>(null);
@@ -61,9 +62,15 @@ export function Header() {
         setShutdownLogs((prevLogs) => [...prevLogs, data.state]);
     };
 
+    const shutdownTitle = online
+        ? "Tribler is shutting down"
+        : shutdownLogs.length > 0
+          ? "Tribler has shutdown"
+          : "Failed to connect to Tribler";
+
     return (
         <div className="h-fit">
-            <Dialog open={!online || shutdownLogs.length > 0}>
+            <Dialog open={updating || !online || shutdownLogs.length > 0}>
                 <DialogContent
                     closable={false}
                     onInteractOutside={(e) => {
@@ -71,19 +78,17 @@ export function Header() {
                     }}>
                     <DialogHeader>
                         <DialogTitle className="flex items-center justify-center mb-3">
-                            {online ? (
+                            {online || updating ? (
                                 <Loader className="inline mr-3 animate-[spin_3s_linear_infinite]" />
                             ) : (
                                 <Ban className="inline mr-3" />
                             )}
-                            {online
-                                ? "Tribler is shutting down"
-                                : shutdownLogs.length > 0
-                                  ? "Tribler has shutdown"
-                                  : "Failed to connect to Tribler"}
+                            {updating ? t("PortableRestarting") : shutdownTitle}
                         </DialogTitle>
 
-                        {!online && shutdownLogs.length === 0 ? (
+                        {updating ? (
+                            <DialogDescription className="text-center">{t("PortableRestartHint")}</DialogDescription>
+                        ) : !online && shutdownLogs.length === 0 ? (
                             <DialogDescription className="text-center text-xs">
                                 Tribler may not be running or your browser is missing a cookie.
                                 <br />
