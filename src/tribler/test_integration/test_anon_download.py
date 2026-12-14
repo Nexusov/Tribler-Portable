@@ -225,6 +225,9 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
     async def seeder_port(self) -> int:
         """Read the listening port even if the manager missed the startup alert."""
         seeder = await self.download_manager_seeder.get_session(0)
+        if not seeder.listen_port():
+            # Retry a failed ephemeral loopback bind without enabling port mapping.
+            seeder.reopen_network_sockets(0)
         async with timeout(3):
             while not (port := seeder.listen_port()):
                 await sleep(0.1)

@@ -17,6 +17,8 @@ class TestExitDiscovery(unittest.TestCase):
         self.addCleanup(self.directory.cleanup)
         self.path = Path(self.directory.name) / "exit-history.json"
         self.overlay = Mock()
+        self.overlay.bootstrappers = []
+        self.overlay.network.get_walkable_addresses.return_value = []
         self.overlay.get_candidates.return_value = []
         self.overlay.get_peers.return_value = []
         self.overlay.candidates = {}
@@ -67,6 +69,60 @@ class TestExitDiscovery(unittest.TestCase):
         self.overlay.get_candidates.return_value = [self.exit]
         discovery.step()
         self.assertEqual(2, self.overlay.send_introduction_request.call_count)
+
+    def test_closed_endpoint_skips_pending_walk(self) -> None:
+        self.overlay.endpoint.is_open.return_value = False
+        self.overlay.get_peers.return_value = [self.relay]
+        self.overlay.get_walkable_addresses.return_value = []
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        discovery.step()
+        self.overlay.send_introduction_request.assert_not_called()
+
+    def test_advertised_exit_does_not_stop_a_pending_search(self) -> None:
+        self.overlay.get_candidates.return_value = [self.exit]
+        self.overlay.get_peers.return_value = [self.relay]
+        self.overlay.get_walkable_addresses.return_value = []
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        discovery.step()
+        self.overlay.send_introduction_request.assert_called_once_with(self.relay)
+        discovery.set_waiting(False)
+        self.overlay.get_peers.return_value = [self.exit]
+        discovery.step()
+        self.overlay.send_introduction_request.assert_called_once()
+
+    def test_retry_uses_one_bootstrap_slot_without_flooding(self) -> None:
+        bootstrapper = Mock(initialized=True)
+        self.overlay.bootstrappers = [bootstrapper]
+        self.overlay.get_peers.return_value = [self.relay, self.exit]
+        self.overlay.get_walkable_addresses.return_value = []
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        with patch("time.monotonic", return_value=discovery.deadline + 60):
+            discovery.step()
+            bootstrapper.keep_alive.assert_called_once_with(self.overlay)
+            self.overlay.send_introduction_request.assert_called_once()
+            discovery.step()
+            bootstrapper.keep_alive.assert_called_once()
+
+    def test_retry_rechecks_only_recent_missing_contacts_within_budget(self) -> None:
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        known = self.relay.address
+        missing = self.exit.address
+        expired = ("1.1.1.1", 321)
+        discovery.contacts = {missing: 1000, expired: 0, known: 1000}
+        self.overlay.get_peers.return_value = [self.relay]
+        self.overlay.bootstrappers = [Mock(initialized=True)]
+        self.overlay.get_walkable_addresses.return_value = [expired]
+        self.overlay.network.get_walkable_addresses.return_value = [expired]
+        retry = discovery.deadline + 60
+        with patch("time.monotonic", return_value=retry), patch("time.time", return_value=HISTORY_TTL):
+            discovery.step()
+        self.overlay.walk_to.assert_called_once_with(missing)
+        self.overlay.send_introduction_request.assert_not_called()
+        self.assertFalse(self.overlay.get_candidates(PEER_FLAG_EXIT_BT))
 
     def test_pending_download_walks_orphan_within_budget(self) -> None:
         orphan = ("1.1.1.1", 4321)

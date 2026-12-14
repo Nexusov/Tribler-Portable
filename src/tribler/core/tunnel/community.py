@@ -40,6 +40,7 @@ MAX_HTTP_PACKET_SIZE = 1400
 ANNOUNCE_INTERVAL = 60
 EXIT_CACHE_DELAYS = (0.5, 5, 20)
 MIN_EXIT_CANDIDATES = 2
+ACTIVE_STATES = (DownloadStatus.DOWNLOADING, DownloadStatus.SEEDING, DownloadStatus.METADATA)
 
 
 class TriblerTunnelSettings(TunnelSettings):
@@ -236,11 +237,14 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
                 hops[info_hash] = hop_count
                 new_states[info_hash] = status
 
-            if status not in (DownloadStatus.DOWNLOADING, DownloadStatus.SEEDING, DownloadStatus.METADATA):
+            # The manager may still be waiting for DHT before adding the handle.
+            pending = (status == DownloadStatus.STOPPED and ds.lt_status is None
+                       and not download.config.get_user_stopped())
+            if not pending and status not in ACTIVE_STATES:
                 continue
             if hop_count not in ready:
                 ready[hop_count] = bool(self.count_circuits(hops=hop_count))
-            if not ready[hop_count]:
+            if pending or not ready[hop_count]:
                 continue
 
             active_hashes.add(real_info_hash)
@@ -273,9 +277,10 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
             del self.payload_progress[inactive]
 
         # A ready circuit can still be unusable if its exit cannot reach the swarm.
-        self.discovery.set_waiting(not all(ready.values()))
         need_alternative = waiting_for_peers and len(self.get_candidates(PEER_FLAG_EXIT_BT)) < MIN_EXIT_CANDIDATES
-        if (not all(ready.values()) or need_alternative) and len(self.get_peers()) >= DEFAULT_PEER_TARGET:
+        searching = not all(ready.values()) or need_alternative
+        self.discovery.set_waiting(searching)
+        if searching and len(self.get_peers()) >= DEFAULT_PEER_TARGET:
             self.exit_walk.take_step()
 
         self.monitor_hidden_swarms(new_states, hops)
@@ -297,7 +302,6 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
             return
 
         intro_points_todo = self.settings.max_intro_points - engine.count_circuits(ctype="IP_SEEDER", state=None)
-        active = {DownloadStatus.DOWNLOADING, DownloadStatus.SEEDING, DownloadStatus.METADATA}
 
         for info_hash in set(new_states) | set(self.download_states):
             new_state = new_states.get(info_hash)
@@ -305,7 +309,7 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
             state_changed = new_state != old_state
 
             # Join/leave hidden swarm as needed.
-            if state_changed and new_state in active:
+            if state_changed and new_state in ACTIVE_STATES:
                 if (new_state == DownloadStatus.SEEDING and intro_points_todo <= 0
                         and not engine.has_intro_point(info_hash)):
                     engine.leave_swarm(info_hash)

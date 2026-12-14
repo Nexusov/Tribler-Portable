@@ -116,33 +116,54 @@ class ExitDiscovery:
             self.deadline = time.monotonic() + SEARCH_SECONDS
         self.waiting = waiting
 
+    def _retry_contact(self, known: set[Address]) -> Address | None:
+        """Recheck a recent route after the startup probes, without assuming it still works."""
+        now = time.time()
+        missing = [addr for addr, seen in self.contacts.items()
+                   if addr not in known and addr not in self.recent and 0 <= now - seen < HISTORY_TTL]
+        return choice(missing) if missing else None
+
     def step(self) -> None:
         """Explore two independent sets of introductions, then fall back to the normal walk."""
+        if not self.overlay.endpoint.is_open():
+            return
         now = time.monotonic()
-        if now >= self.deadline:
+        retry = now >= self.deadline
+        if retry:
             if not self.waiting or now < self.deadline + RETRY_PAUSE:
                 return
             self.deadline = now + RETRY_BURST
-        if self.overlay.get_candidates(PEER_FLAG_EXIT_BT):
+        # A peer advertising exit support may never finish building a circuit.
+        if not self.waiting and self.overlay.get_candidates(PEER_FLAG_EXIT_BT):
             return
         self.recent = {addr: until for addr, until in self.recent.items() if until > now}
         peers = list(self.overlay.get_peers())
         shuffle(peers)
         available = set(self.overlay.get_walkable_addresses()).difference(self.recent)
         remaining = PARALLEL_WALKS
-        if self.waiting and available:
+        if retry:
+            # Try one independent introduction per retry burst, within the normal walk budget.
+            sources = [source for source in self.overlay.bootstrappers if source.initialized]
+            if sources:
+                choice(sources).keep_alive(self.overlay)
+                remaining -= 1
+        if self.waiting:
             # The tunnel overlay can still list peers already verified for another service.
             available.intersection_update(self.overlay.network.get_walkable_addresses())
             available = {addr for addr in available if len(addr) == 2 and public_address(*addr)}
-            if available:
+            hint = self._retry_contact({peer.address for peer in peers}) if retry else None
+            if hint is None and available:
                 # Spend one slot on a hint even if its introducing peer is gone.
-                target = choice(tuple(available))
-                self.overlay.walk_to(target)
-                available.remove(target)
-                self.recent[target] = now + RETRY_INTERVAL
+                hint = choice(tuple(available))
+            if hint is not None:
+                self.overlay.walk_to(hint)
+                available.discard(hint)
+                self.recent[hint] = now + RETRY_INTERVAL
                 remaining -= 1
 
         for peer in peers:
+            if not remaining:
+                break
             suggestions = self.overlay.network.get_introductions_from(peer)
             target = next((addr for addr in reversed(suggestions) if addr in available), None)
             if target:
@@ -155,5 +176,3 @@ class ExitDiscovery:
                 continue
             self.recent[target] = now + RETRY_INTERVAL
             remaining -= 1
-            if not remaining:
-                break

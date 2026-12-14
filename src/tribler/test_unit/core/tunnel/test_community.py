@@ -152,6 +152,26 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         overlay.cache_exitnodes_to_disk()
         self.assertEqual(self.fake_cache_file.getvalue(), default_serializer.pack("address", new.address))
 
+    def test_exit_search_during_dht_startup(self) -> None:
+        """A missing libtorrent status can also mean the download is waiting for DHT."""
+        overlay = self.overlay(0)
+        state = Mock(lt_status=None, get_status=Mock(return_value=DownloadStatus.STOPPED))
+        download = state.get_download.return_value
+        download.hidden = False
+        download.get_def.return_value.infohash = b"s" * 20
+        download.config.get_hops.return_value = 1
+        download.config.get_user_stopped.return_value = False
+        overlay.monitor_downloads([state])
+        self.assertTrue(overlay.discovery.waiting)
+        overlay.engine.count_circuits.return_value = 1
+        overlay.monitor_downloads([state])
+        self.assertFalse(overlay.discovery.waiting)
+        download.retry_failed_trackers.assert_not_called()
+        overlay.engine.count_circuits.return_value = 0
+        download.config.get_user_stopped.return_value = True
+        overlay.monitor_downloads([state])
+        self.assertFalse(overlay.discovery.waiting)
+
     def test_recover_after_missing_exit(self) -> None:
         """Retry failed trackers while waiting, at most once per announce interval."""
         overlay = self.overlay(0)
@@ -171,9 +191,11 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         overlay.candidates = {Peer(b"LibNaCLPK:" + b"\x00" * 64): [PEER_FLAG_EXIT_BT]}
         overlay.monitor_downloads([state])
         self.assertEqual(overlay.exit_walk.take_step.call_count, 2)
+        self.assertTrue(overlay.discovery.waiting)
         state.lt_status.num_peers = 1
         overlay.monitor_downloads([state])
         self.assertEqual(overlay.exit_walk.take_step.call_count, 2)
+        self.assertFalse(overlay.discovery.waiting)
         state.lt_status.num_peers = 0
         overlay.candidates[Peer(b"LibNaCLPK:" + b"\x01" * 64)] = [PEER_FLAG_EXIT_BT]
         overlay.last_forced_announce[b"x" * 20] -= 61
