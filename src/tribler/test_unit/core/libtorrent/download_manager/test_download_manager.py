@@ -214,7 +214,7 @@ class TestDownloadManager(TestBase):
         self.manager.dht_ready_task = Future()
         self.manager.dht_readiness_timeout = 10
 
-        task = ensure_future(self.manager.start_handle(download, Mock(save_path="")))
+        task = ensure_future(self.manager.start_handle(download, Mock(save_path="", flags=0)))
         self.manager.dht_ready_task.set_result(None)
         await task
 
@@ -436,6 +436,22 @@ class TestDownloadManager(TestBase):
         await self.manager.get_task("start")
 
         self.assertTrue(self.manager.all_checkpoints_are_loaded)
+
+    def test_ignore_late_status_after_hop_switch(self) -> None:
+        """A former session must not overwrite progress or stop a re-added torrent."""
+        download = Mock()
+        download.config.get_hops.return_value = 0
+        atp = TorrentDef.load_from_memory(TORRENT_WITH_DIRS_CONTENT).atp
+        self.manager.downloads = {atp.ti.info_hash().to_bytes(): download}
+        batch = type("state_update_alert", (), {"status": [atp]})()
+        handle = Mock(info_hashes=atp.ti.info_hashes, info_hash=atp.ti.info_hash)
+        change = type("state_changed_alert", (), {"handle": handle})()
+        self.manager.process_alert(batch, hops=1)
+        self.manager.process_alert(change, hops=1)
+        download.update_lt_status.assert_not_called()
+        download.process_alert.assert_not_called()
+        self.manager.process_alert(change, hops=0)
+        download.process_alert.assert_called_once_with(change, "state_changed_alert")
 
     async def test_readd_download_safe_seeding(self) -> None:
         """

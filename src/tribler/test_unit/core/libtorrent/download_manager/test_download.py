@@ -322,10 +322,10 @@ class TestDownload(TestBase):
         """
         download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True,
                             config=self.create_mock_download_config())
+        peer = libtorrent.peer_info
+        flags = [0, peer.seed, peer.interesting, peer.connecting, peer.handshake | peer.seed]
         download.handle = Mock(is_valid=Mock(return_value=True), get_peer_info=Mock(return_value=[
-            Mock(flags=140347, seed=1024),
-            Mock(flags=140347, seed=128),
-            Mock(flags=131242, seed=1024)
+            Mock(flags=value, seed=peer.seed) for value in flags
         ]))
 
         num_seeds, num_peers = download.get_num_connected_seeds_peers()

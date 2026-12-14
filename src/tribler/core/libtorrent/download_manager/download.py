@@ -963,6 +963,8 @@ class Download(TaskManager):
             return 0, 0
 
         for peer_info in self.handle.get_peer_info():
+            if peer_info.flags & (lt.peer_info.connecting | lt.peer_info.handshake):
+                continue
             if peer_info.flags & peer_info.seed:
                 num_seeds += 1
             else:

@@ -3,7 +3,7 @@ from __future__ import annotations
 import time
 from io import BytesIO
 from typing import TYPE_CHECKING
-from unittest.mock import Mock, call
+from unittest.mock import Mock, call, patch
 
 from ipv8.messaging.serialization import ADDRESS_TYPE_IPV4, default_serializer
 from ipv8.peer import Peer
@@ -153,7 +153,7 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         self.assertEqual(self.fake_cache_file.getvalue(), default_serializer.pack("address", new.address))
 
     def test_recover_after_missing_exit(self) -> None:
-        """Resume discovery only while waiting and retry a failed announce once on recovery."""
+        """Retry failed trackers while waiting, at most once per announce interval."""
         overlay = self.overlay(0)
         overlay.get_peers = Mock(return_value=[Mock()] * 23)
         state = Mock()
@@ -180,9 +180,37 @@ class TestTriblerTunnelCommunity(TestBase[MockTriblerTunnelCommunity]):
         overlay.monitor_downloads([state])
         self.assertEqual(download.force_dht_announce.call_count, 2)
         self.assertEqual(overlay.exit_walk.take_step.call_count, 2)
-        download.retry_failed_trackers.assert_called_once()
+        self.assertEqual(download.retry_failed_trackers.call_count, 2)
         overlay.monitor_downloads([])
         self.assertFalse(overlay.last_forced_announce)
+
+    def test_stalled_peers(self) -> None:
+        """Idle peers must not prevent recovery, and a slow transfer must stay untouched."""
+        overlay = self.overlay(0)
+        overlay.engine.count_circuits.return_value = 1
+        state = Mock()
+        download = state.get_download.return_value
+        download.get_def.return_value.infohash = b"s" * 20
+        download.config.get_hops.return_value = 1
+        download.hidden = True
+        state.get_status.return_value = DownloadStatus.DOWNLOADING
+        state.lt_status.num_peers = 5
+        state.lt_status.total_payload_download = 0
+        with patch("tribler.core.tunnel.community.time.monotonic", return_value=100) as clock:
+            overlay.monitor_downloads([state])
+            download.force_dht_announce.assert_not_called()
+            clock.return_value += 61
+            overlay.monitor_downloads([state])
+            overlay.monitor_downloads([state])
+            download.force_dht_announce.assert_called_once()
+            download.retry_failed_trackers.assert_called_once()
+            clock.return_value += 61
+            state.lt_status.total_payload_download = 1
+            overlay.monitor_downloads([state])
+            download.force_dht_announce.assert_called_once()
+            overlay.monitor_downloads([])
+            overlay.monitor_downloads([state])
+            download.force_dht_announce.assert_called_once()
 
     def test_monitor_downloads_ignore_hidden(self) -> None:
         """

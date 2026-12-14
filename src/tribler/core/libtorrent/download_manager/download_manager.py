@@ -479,16 +479,9 @@ class DownloadManager(TaskManager):
                 if infohash not in self.downloads:
                     logger.debug("Got state_update for unknown torrent %s", hexlify(infohash))
                     continue
-                self.downloads[infohash].update_lt_status(status)
-
-        if alert_type == "state_changed_alert":
-            handle = cast("lt.state_changed_alert", alert).handle
-            infohash = best_info_hash(handle.info_hashes(), handle.info_hash())
-            if infohash not in self.downloads:
-                logger.debug("Got state_change for unknown torrent %s", hexlify(infohash))
-            else:
-                self.downloads[infohash].update_lt_status(handle.status())
-                self.downloads[infohash].process_alert(cast("lt.state_changed_alert", alert), alert_type)
+                download = self.downloads[infohash]
+                if download.config.get_hops() == hops:
+                    download.update_lt_status(status)
 
         infohash = (best_info_hash(alert.params.info_hashes, alert.params.info_hash) if hasattr(alert, "params")
                     else (
@@ -496,7 +489,9 @@ class DownloadManager(TaskManager):
         ))
         download = self.downloads.get(infohash)
         if download and download.config.get_hops() == hops:
-            if alert_type == "storage_moved_alert":
+            if alert_type == "state_changed_alert":
+                download.update_lt_status(cast("lt.state_changed_alert", alert).handle.status())
+            elif alert_type == "storage_moved_alert":
                 download.error = None
             elif alert_type == "storage_moved_failed_alert":
                 if download.handle and not os.access(download.handle.status().save_path, os.R_OK):
@@ -789,6 +784,9 @@ class DownloadManager(TaskManager):
         atp.download_limit = download.config.get_download_limit()
         if download.config.get_upload_mode():
             atp.flags |= lt.torrent_flags.upload_mode
+        else:
+            # Resume data can carry a temporary upload-only state across a session change.
+            atp.flags &= ~int(lt.torrent_flags.upload_mode)
 
         if infohash in self.metainfo_requests and self.metainfo_requests[infohash].download != download:
             logger.info("Cancelling metainfo request(s) for infohash:%s", hexlify(infohash))

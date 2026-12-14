@@ -81,6 +81,7 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
         self.bittorrent_peers: dict[Download, set[tuple[str, int]]] = {}
         self.download_states: dict[bytes, DownloadStatus] = {}
         self.last_forced_announce: dict[bytes, float] = {}
+        self.payload_progress: dict[bytes, tuple[int, float]] = {}
         self.exit_walk = RandomWalk(self, target_interval=1)
         self.discovery = ExitDiscovery(self, settings.exit_history)
         self.register_task("Explore independent tunnel introductions", self.discovery.step, interval=STEP_INTERVAL)
@@ -244,7 +245,15 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
 
             active_hashes.add(real_info_hash)
             if ds.lt_status and ds.lt_status.num_peers:
-                continue
+                if status == DownloadStatus.SEEDING:
+                    continue
+                received = ds.lt_status.total_payload_download
+                previous = self.payload_progress.get(real_info_hash)
+                if previous is None or previous[0] != received:
+                    self.payload_progress[real_info_hash] = (received, now)
+                    continue
+                if now - previous[1] < ANNOUNCE_INTERVAL:
+                    continue
             if status != DownloadStatus.SEEDING:
                 waiting_for_peers = True
 
@@ -254,12 +263,14 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
                 continue
             if self.settings.download_manager.has_session(hop_count):
                 download.force_dht_announce()
-                if last is None:
+                if last is None or status != DownloadStatus.SEEDING:
                     download.retry_failed_trackers()
                 self.last_forced_announce[real_info_hash] = now
 
         for inactive in self.last_forced_announce.keys() - active_hashes:
             del self.last_forced_announce[inactive]
+        for inactive in self.payload_progress.keys() - active_hashes:
+            del self.payload_progress[inactive]
 
         # A ready circuit can still be unusable if its exit cannot reach the swarm.
         self.discovery.set_waiting(not all(ready.values()))

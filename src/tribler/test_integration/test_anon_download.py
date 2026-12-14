@@ -317,6 +317,35 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
         target = download.config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso"
         self.assertEqual(target.read_bytes(), bytes([1] * 524288))
 
+    async def test_switch_to_direct_without_pause(self) -> None:
+        """A stalled one-hop transfer can resume on an explicitly selected direct session."""
+        self.isolate_nodes()
+        infohash = await self.start_seeding()
+        manager = self.download_manager_downloader
+        manager.strict_anonymity = False
+        manager.config.set("libtorrent/listen_interface", "127.0.0.1")
+        for setting in ("upnp", "natpmp", "lsd"):
+            manager.config.set(f"libtorrent/{setting}", False)
+        config = await self.add_mock_download_config(manager, 1)
+        config.set_auto_managed(False)
+        download = await manager.start_download(tdef=FakeTDef(info_hash=infohash), config=config)
+        handle = await download.get_handle()
+        handle.set_flags(lt.torrent_flags.upload_mode)
+        async with timeout(5):
+            while not download.lt_status or not download.lt_status.upload_mode:
+                await sleep(0.1)
+        self.assertFalse(manager.has_session(0))
+
+        await manager.update_hops(download, 0)
+        direct = manager.get_download(infohash)
+        assert direct is not None
+        new_handle = await direct.get_handle()
+        self.assertFalse(new_handle.status().upload_mode)
+        new_handle.connect_peer(("127.0.0.1", await self.seeder_port()))
+        await wait_for(direct.wait_for_status(DownloadStatus.SEEDING), timeout=12)
+        target = config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso"
+        self.assertEqual(target.read_bytes(), bytes([1] * 524288))
+
     async def test_two_hop_tracker_download(self) -> None:
         """Discover the only seeder through an HTTP announce over a two-hop Rust circuit."""
         await self.introduce_nodes()
