@@ -1,44 +1,44 @@
 Tribler Portable
 ================
 
-Run Tribler from a writable folder without installing Python.
-This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_.
+Run Tribler from a writable folder without installing Python
+This independent fork is based on `Tribler 8.4.3 <https://github.com/Tribler/tribler/tree/v8.4.3>`_
 
-`Download <https://github.com/Nexusov/Tribler-Portable/releases/latest>`_.
+`Download <https://github.com/Nexusov/Tribler-Portable/releases/latest>`_
 
 Quick start
 -----------
 
-1. Extract the entire archive. Keep ``portable.ini`` beside the executable.
-2. Run ``Tribler.exe`` on Windows or ``./tribler`` on Linux. The interface opens in your browser.
-3. Choose **Add torrent** to open a torrent file or paste a magnet link.
+1. Extract the entire archive. Keep ``portable.ini`` beside the executable
+2. Run ``Tribler.exe`` on Windows or ``./tribler`` on Linux. The interface opens in your browser
+3. Choose **Add torrent** to open a torrent file or paste a magnet link
 
-Closing the tab leaves transfers running. Launch the app again to reopen the interface.
-Choose **Shutdown** before moving the folder or removing the drive.
+Closing the tab leaves transfers running. Launch the app again to reopen the interface
+Choose **Shutdown** before moving the folder or removing the drive
 
 What changed
 ------------
 
-* Settings, identity keys and transfer progress stay in ``Data``. Keep this folder private.
-  Files go to ``Downloads`` by default.
-* The browser opens while the core starts. You can rename individual files and change their priority.
-* The client searches for exits at startup and shows whether it is finding exits or building a tunnel.
-  It uses libtorrent 2.1.3 and a patched build of Rust tunnels 0.1.76.
+* Settings, identity keys and transfer progress stay in ``Data``. Keep this folder private
+  Files go to ``Downloads`` by default
+* The browser opens while the core starts. You can rename individual files and change their priority
+* The client searches for exits at startup and shows whether it is finding exits or building a tunnel
+  It uses libtorrent 2.1.3 and a patched build of Rust tunnels 0.1.76
 * To require tunnels for downloads and seeding, enable the option in **Settings → Anonymity**,
-  save and restart. Without a usable exit, tunneled tasks wait. Tunnels cannot guarantee anonymity.
+  save and restart. Without a usable exit, tunneled tasks wait. Tunnels cannot guarantee anonymity
 
 Move or update
 --------------
 
-Move the entire folder within the same operating system. Keep separate Windows and Linux profiles.
-External downloads must remain at their original paths.
+Move the entire folder within the same operating system. Keep separate Windows and Linux profiles
+External downloads must remain at their original paths
 
-Quit the app and run ``Maintenance.cmd`` on Windows or ``./Maintenance.sh update`` on Linux.
-The Windows updater included in 1.1.2 keeps the app at its current path and saves a rollback copy.
-Linux and earlier Windows updaters create a separate folder.
+Quit the app and run ``Maintenance.cmd`` on Windows or ``./Maintenance.sh update`` on Linux
+The Windows updater keeps the app at its current path and saves a rollback copy
+Linux and earlier Windows updaters create a separate folder
 
-If Windows keeps asking about network access, use option 8 in ``Maintenance.cmd`` to set up firewall rules for this copy.
+If Windows keeps asking about network access, use option 8 in ``Maintenance.cmd`` to set up firewall rules for this copy
 
-`User and build guide <build/portable/README.md>`_ ·
-`Changelog <CHANGELOG.md>`_ ·
+`User and build guide <build/portable/README.md>`_ 
+`Changelog <CHANGELOG.md>`_ 
 `GPL v3 <LICENSE.txt>`_
