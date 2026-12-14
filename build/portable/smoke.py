@@ -130,18 +130,19 @@ def check_update(root: Path, archive: Path) -> None:
         while ready.exists() and time.monotonic() < deadline:
             time.sleep(0.1)
         assert not ready.exists()
-        if sys.platform == "win32":
-            # The relaunched process is not our child. Wait for its executable to unlock.
-            launcher = root / portable_install.LAUNCHER
-            while True:
-                try:
-                    launcher.rename(root / "closed.exe").rename(launcher)
-                    break
-                except PermissionError:
-                    if time.monotonic() >= deadline:
-                        raise
-                    time.sleep(0.1)
     print("In-place update, relaunch and resume passed.")
+
+
+def relocate(root: Path) -> Path:
+    # The worker's child may still hold its working directory after removing Temp/ready.
+    deadline = time.monotonic() + TIMEOUT
+    while True:
+        try:
+            return root.rename(root.with_name("Перенос 100%"))
+        except PermissionError:
+            if sys.platform != "win32" or time.monotonic() >= deadline:
+                raise
+            time.sleep(0.1)
 
 
 def smoke(archive: Path) -> None:
@@ -185,7 +186,7 @@ def smoke(archive: Path) -> None:
         identity = (root / "Data/ec_multichain.pem").read_bytes()
         if "--update" in sys.argv:
             check_update(root, archive)
-        moved = root.rename(base / "Перенос 100%")
+        moved = relocate(root)
         with running(moved) as second:
             assert (moved / "Data/ec_multichain.pem").read_bytes() == identity
             second.verify_download()
