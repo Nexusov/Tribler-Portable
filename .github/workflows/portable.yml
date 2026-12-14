@@ -2,6 +2,11 @@ name: Tribler Portable
 
 on:
   workflow_dispatch:
+    inputs:
+      check_tor:
+        description: Test a release checksum through Tor instead of building packages
+        type: boolean
+        default: false
   push:
     branches: [main, dev]
     tags: ['v[0-9]+.[0-9]+.[0-9]+']
@@ -10,10 +15,32 @@ permissions:
   contents: read
 
 jobs:
+  check-tor:
+    if: inputs.check_tor
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-22.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 7
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Fetch and verify a release checksum through Tor
+        env:
+          PYTHONPATH: src
+        run: python -B build/portable/check_update_tor.py
+
   linux:
+    if: ${{ !inputs.check_tor }}
     uses: ./.github/workflows/linux.yml
 
   tunnels:
+    if: ${{ !inputs.check_tor }}
     uses: ./.github/workflows/tunnels.yml
 
   portable:
