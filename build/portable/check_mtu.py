@@ -17,7 +17,7 @@ class DatagramLink(asyncio.DatagramProtocol):
     def __init__(self, port: int) -> None:
         self.seed = ("127.0.0.1", port)
         self.client: tuple[str, int] | None = None
-        self.initial_windows: list[int] = []
+        self.windows: list[int] = []
         self.missing_sequence: bytes | None = None
         self.saw_loss = asyncio.Event()
 
@@ -28,7 +28,7 @@ class DatagramLink(asyncio.DatagramProtocol):
         if address == self.seed:
             # Some hosts never probe the MTU. Leave one gap on the first connection
             # so recovery is exercised even when all packets fit.
-            if len(self.initial_windows) == 1 and packet[0] == 0x01 and len(packet) > 1000:
+            if len(self.windows) == 1 and packet[0] == 0x01 and len(packet) > 1000:
                 sequence = packet[16:18]
                 if self.missing_sequence is None:
                     self.missing_sequence = sequence
@@ -42,10 +42,10 @@ class DatagramLink(asyncio.DatagramProtocol):
 
         self.client = address
         if packet[0] == 0x41:  # uTP SYN
-            self.initial_windows.append(0)
-        elif packet[0] in (0x01, 0x21) and self.initial_windows and not self.initial_windows[-1]:
-            # A healthy retry can reopen its receive window after sustained progress.
-            self.initial_windows[-1] = int.from_bytes(packet[12:16], "big")
+            self.windows.append(0)
+        elif packet[0] in (0x01, 0x21) and self.windows:
+            window = int.from_bytes(packet[12:16], "big")
+            self.windows[-1] = max(window, self.windows[-1])
         if self.missing_sequence and packet[:2] == b"\x21\x01":  # STATE with a selective acknowledgement
             self.saw_loss.set()
         self.transport.sendto(packet, self.seed)
@@ -82,9 +82,10 @@ if __name__ == "__main__":
             await asyncio.wait_for(link.saw_loss.wait(), timeout=10)
             # Let libtorrent reconnect on its own without pausing or re-adding the peer.
             await asyncio.wait_for(download.wait_for_status(tunnels.DownloadStatus.SEEDING), timeout=105)
-            self.assertGreaterEqual(len(link.initial_windows), 2)
-            self.assertGreater(link.initial_windows[0], RETRY_WINDOW)
-            self.assertTrue(any(0 < window <= RETRY_WINDOW for window in link.initial_windows[1:]))
+            self.assertGreaterEqual(len(link.windows), 2)
+            self.assertGreater(link.windows[0], RETRY_WINDOW)
+            self.assertGreater(link.windows[-1], 0)
+            self.assertLessEqual(link.windows[-1], RETRY_WINDOW)
             self.assertFalse(manager.has_session(0))
             target = config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso"
             self.assertEqual(target.read_bytes(), bytes([1] * 524288))

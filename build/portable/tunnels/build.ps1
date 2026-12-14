@@ -15,7 +15,7 @@ try {
     rustc --edition 2021 --test src/community/retry_window.rs -o retry_window_tests.exe
     ./retry_window_tests.exe
     foreach ($file in 'Cargo.toml', 'pyproject.toml') {
-        $text = (Get-Content $file -Raw).Replace('version = "0.1.0"', 'version = "0.1.76+portable.4"')
+        $text = (Get-Content $file -Raw).Replace('version = "0.1.0"', 'version = "0.1.76+portable.3"')
         Set-Content $file $text -Encoding utf8NoBOM
     }
     Copy-Item "$PSScriptRoot/Cargo.lock" Cargo.lock
