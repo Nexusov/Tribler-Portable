@@ -3,7 +3,11 @@ updates:
   - package-ecosystem: npm
     directory: /src/tribler/ui
     schedule:
-      interval: weekly
+      interval: monthly
+    ignore:
+      # Match the Node.js runtime used by the portable builds.
+      - dependency-name: "@types/node"
+        versions: [">=23.0.0"]
     groups:
       ui-security:
         applies-to: security-updates
