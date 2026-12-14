@@ -45,7 +45,7 @@
     "react-dom": "^19.1.0",
     "react-hook-form": "^7.56.3",
     "react-hotkeys-hook": "^5.0.1",
-    "react-i18next": "^15.5.1",
+    "react-i18next": "^18.0.3",
     "react-resizable-panels": "^3.0.1",
     "react-router-dom": "^7.18.7",
     "recharts": "^2.15.3",
