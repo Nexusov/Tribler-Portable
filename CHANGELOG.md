@@ -1,5 +1,11 @@
 # Tribler Portable
 
+## [1.1.5](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.5)
+
+* Fix editing and resetting bandwidth limits on the schedule chart.
+* Stop FFmpeg when you switch files or close the video player.
+* Update the web interface libraries, including Video.js 10, and build with Vite 8 and TypeScript 7.
+
 ## [1.1.4](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.4)
 
 * Update Axios, React Router, js-cookie, i18next and the video player's XML parser.
