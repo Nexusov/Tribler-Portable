@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {downloadPercent, releaseUrl, watchStatus, watchUpdate} from "../src/components/layouts/watchUpdate.ts";
+import {downloadPercent, watchStatus, watchUpdate} from "../src/components/layouts/watchUpdate.ts";
+import {releaseUrl} from "../src/config/project.ts";
 
 const available = {state: "available", version: "1.1.3"};
 

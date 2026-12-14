@@ -7,6 +7,18 @@
     "PortableVersionKept": "Se mantiene tu versión actual.",
     "PortableReleaseLink": "Ver versión en GitHub",
     "PortableViaTor": "Conectando a través de Tor",
+    "About": "Acerca de",
+    "PortableAbout": {
+        "intro": "Una versión no oficial de <project>Tribler</project>.",
+        "features": "Funciona sin instalación, guarda tu perfil en la carpeta de la aplicación y se actualiza en ella. Si GitHub no responde, puede descargar las actualizaciones mediante Tor.",
+        "fork": "Tribler Portable en GitHub",
+        "upstream": "Repositorio oficial de Tribler",
+        "author": "Autor del fork"
+    },
+    "PortableMaintenance": {
+        "windows": "En Windows, ejecuta Maintenance.cmd",
+        "linux": "En Linux, ejecuta ./Maintenance.sh update o ./Maintenance.sh backup desde la carpeta de la aplicación"
+    },
     "PortableTor": {
         "description": "Tribler solo usa Tor para las actualizaciones cuando no puede acceder a GitHub directamente.",
         "remove": "Eliminar Tor",

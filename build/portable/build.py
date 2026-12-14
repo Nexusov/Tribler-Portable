@@ -124,9 +124,10 @@ def prepare(installer: Path, seven_zip: str, root: Path, cache: Path) -> None:
         shutil.copytree(SRC / "tribler/ui/dist", folder / "tribler/ui/dist", dirs_exist_ok=True)
         page = folder / "tribler/ui/dist/index.html"
         html = page.read_text(encoding="utf-8")
-        if 'name="portable-version"' not in html:
+        if "PORTABLE_VERSION" not in html or "PORTABLE_PLATFORM" not in html:
             raise ValueError("Rebuild the Web UI before packaging")
-        page.write_text(html.replace("PORTABLE_VERSION", VERSION), encoding="utf-8")
+        html = html.replace("PORTABLE_VERSION", VERSION).replace("PORTABLE_PLATFORM", "windows")
+        page.write_text(html, encoding="utf-8")
     for name in ("Maintenance.cmd", "Maintenance.ps1", "Firewall.ps1"):
         shutil.copyfile(HERE / "maintenance" / name, root / name)
     shutil.copyfile(HERE / "portable-version.txt", root / "portable-version.txt")

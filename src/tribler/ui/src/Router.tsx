@@ -23,6 +23,7 @@ const Seeding = lazy(() => import("./pages/Settings/Seeding"));
 const Anonymity = lazy(() => import("./pages/Settings/Anonymity"));
 const Debugging = lazy(() => import("./pages/Settings/Debugging"));
 const Versions = lazy(() => import("./pages/Settings/Versions"));
+const About = lazy(() => import("./pages/Settings/About"));
 const GeneralDebug = lazy(() => import("./pages/Debug/General"));
 const IPv8 = lazy(() => import("./pages/Debug/IPv8"));
 const Tunnels = lazy(() => import("./pages/Debug/Tunnels"));
@@ -128,6 +129,10 @@ export const router = createHashRouter([
             {
                 path: "settings/interface",
                 element: <Interface />,
+            },
+            {
+                path: "settings/about",
+                element: <About />,
             },
             {
                 path: "debug/general",

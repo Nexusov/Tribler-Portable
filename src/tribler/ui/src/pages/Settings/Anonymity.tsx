@@ -2,6 +2,8 @@ import {useSettings} from "./useSettings";
 import {Slider} from "@/components/ui/slider";
 import {Checkbox} from "@/components/ui/checkbox";
 import {useTranslation} from "react-i18next";
+import {portableVersion} from "@/config/app";
+import {TorUpdateFiles} from "./TorUpdateFiles";
 
 export default function Anonimity() {
     const {t} = useTranslation();
@@ -102,6 +104,7 @@ export default function Anonimity() {
                     )}
                 </p>
             </div>
+            {portableVersion && <TorUpdateFiles />}
         </div>
     );
 }

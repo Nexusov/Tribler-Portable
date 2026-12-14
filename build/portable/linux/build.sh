@@ -19,8 +19,9 @@ install -m 644 LICENSE.txt "$portable/portable-version.txt" "$portable/README.md
 install -m 644 "$portable/libtorrent-LICENSE.txt" "$root/libtorrent-LICENSE.txt"
 printf '[Tribler]\nPortable=1\n' > "$root/portable.ini"
 for page in "$root"/{lib,tribler_source}/tribler/ui/dist/index.html; do
-    grep -q 'name="portable-version"' "$page"
-    sed -i "s/PORTABLE_VERSION/$tag/g" "$page"
+    grep -q 'PORTABLE_VERSION' "$page"
+    grep -q 'PORTABLE_PLATFORM' "$page"
+    sed -i "s/PORTABLE_VERSION/$tag/g;s/PORTABLE_PLATFORM/linux/g" "$page"
 done
 
 mkdir -p output

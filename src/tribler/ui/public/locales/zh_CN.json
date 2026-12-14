@@ -7,6 +7,18 @@
     "PortableVersionKept": "当前版本已保留。",
     "PortableReleaseLink": "在 GitHub 上查看发布页",
     "PortableViaTor": "正在通过 Tor 连接",
+    "About": "关于",
+    "PortableAbout": {
+        "intro": "<project>Tribler</project> 的非官方分支。",
+        "features": "无需安装，用户配置保存在程序文件夹中，可在原目录更新。无法直接访问 GitHub 时，可通过 Tor 下载更新。",
+        "fork": "Tribler Portable 的 GitHub 仓库",
+        "upstream": "Tribler 官方仓库",
+        "author": "分支作者"
+    },
+    "PortableMaintenance": {
+        "windows": "在 Windows 上运行 Maintenance.cmd",
+        "linux": "在 Linux 上，从程序文件夹运行 ./Maintenance.sh update 或 ./Maintenance.sh backup"
+    },
     "PortableTor": {
         "description": "仅当无法直接访问 GitHub 时，Tribler 才会使用 Tor 检查和下载更新。",
         "remove": "移除 Tor",

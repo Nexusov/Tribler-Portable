@@ -10,9 +10,10 @@ import {useTranslation} from "react-i18next";
 import {RefreshCw} from "lucide-react";
 import {useSettings} from "./useSettings";
 
-import {portableVersion} from "@/config/app";
+import {portablePlatform, portableVersion} from "@/config/app";
+import {releaseUrl, triblerRelease, triblerVersion} from "@/config/project";
+import {ExternalLink} from "@/components/ExternalLink";
 import {ReleaseLink} from "@/components/layouts/ReleaseLink";
-import {TorUpdateFiles} from "./TorUpdateFiles";
 
 export default function Versions() {
     const {t} = useTranslation();
@@ -23,16 +24,15 @@ export default function Versions() {
 
     return (
         <section className="max-w-xl space-y-4 p-6">
-            <h2 className="font-semibold">Tribler Portable {portableVersion}</h2>
-            <p>Stable · Tribler 8.4.3</p>
+            <h2 className="font-semibold">
+                <ExternalLink href={releaseUrl(portableVersion)}>Tribler Portable {portableVersion}</ExternalLink>
+            </h2>
             <p>
-                {t(
-                    "PortableMaintenance",
-                    "For manual updates or backups, quit Tribler and run Maintenance.cmd on Windows or ./Maintenance.sh update or ./Maintenance.sh backup on Linux."
-                )}
+                <ExternalLink href={triblerRelease}>Stable · Tribler {triblerVersion}</ExternalLink>
             </p>
+            {portablePlatform === "windows" && <p>{t("PortableMaintenance.windows")}</p>}
+            {portablePlatform === "linux" && <p>{t("PortableMaintenance.linux")}</p>}
             <ReleaseLink version={null} />
-            <TorUpdateFiles />
         </section>
     );
 }

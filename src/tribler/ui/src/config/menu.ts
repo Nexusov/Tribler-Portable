@@ -1,4 +1,5 @@
 import {triblerService} from "@/services/tribler.service";
+import {portableVersion} from "./app";
 import {DownloadIcon, ExclamationTriangleIcon, GearIcon, StarIcon} from "@radix-ui/react-icons";
 import {IconProps} from "@radix-ui/react-icons/dist/types";
 
@@ -95,6 +96,7 @@ export const sideMenu: NavItemWithChildren[] = [
                 title: "User Interface",
                 to: "/settings/interface",
             },
+            ...(portableVersion ? [{title: "About", to: "/settings/about"}] : []),
         ],
     },
     {

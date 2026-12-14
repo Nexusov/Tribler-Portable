@@ -7,6 +7,18 @@
     "PortableVersionKept": "Your current version is unchanged.",
     "PortableReleaseLink": "View release on GitHub",
     "PortableViaTor": "Connecting via Tor",
+    "About": "About",
+    "PortableAbout": {
+        "intro": "An unofficial fork of <project>Tribler</project>.",
+        "features": "Runs without installation, keeps your profile in the app folder and updates in place. Tor can download updates when GitHub is unreachable.",
+        "fork": "Tribler Portable on GitHub",
+        "upstream": "Official Tribler repository",
+        "author": "Fork author"
+    },
+    "PortableMaintenance": {
+        "windows": "On Windows, run Maintenance.cmd",
+        "linux": "On Linux, run ./Maintenance.sh update or ./Maintenance.sh backup from the app folder"
+    },
     "PortableTor": {
         "description": "Tribler uses Tor for updates only when it can’t reach GitHub directly.",
         "remove": "Remove Tor",
@@ -49,7 +61,6 @@
     "VideoNeedsFile": "FFmpeg requires a complete local video file.",
     "ConfirmDirect": "Direct transfers expose your IP address to peers. Continue?",
     "LowSpaceConfirm": "The selected files exceed the free space on this drive. Continue anyway?",
-    "PortableMaintenance": "For manual updates or backups, quit Tribler and run Maintenance.cmd on Windows or ./Maintenance.sh update or ./Maintenance.sh backup on Linux.",
     "FilePriority": "Priority",
     "FilePriorityLabel": "Priority for {{name}}",
     "RenameFile": "Rename file",

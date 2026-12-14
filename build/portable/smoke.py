@@ -185,6 +185,8 @@ def smoke(archive: Path) -> None:
             assert asset and b"StrictBlocked" in first.request("/ui/" + asset[1])
             version = (root / "portable-version.txt").read_text(encoding="ascii").strip()
             assert version.startswith("v") and f'content="{version}"' in page
+            platform = "windows" if sys.platform == "win32" else "linux"
+            assert f'name="portable-platform" content="{platform}"' in page
             assert json.loads(first.request("/ui/locales/en_US.json"))["StrictAnonymity"]
             assert json.loads(first.request("/ui/locales/ru_RU.json"))["FindingExits"]
             statistics = json.loads(first.request("/api/statistics/tribler"))["tribler_statistics"]

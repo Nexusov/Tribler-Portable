@@ -7,6 +7,18 @@
     "PortableVersionKept": "आपका मौजूदा संस्करण नहीं बदला है।",
     "PortableReleaseLink": "GitHub पर रिलीज़ देखें",
     "PortableViaTor": "Tor से कनेक्ट हो रहा है",
+    "About": "परिचय",
+    "PortableAbout": {
+        "intro": "<project>Tribler</project> का एक अनौपचारिक फ़ोर्क।",
+        "features": "बिना इंस्टॉल किए चलता है। आपकी प्रोफ़ाइल और अपडेट ऐप के फ़ोल्डर में ही रहते हैं। GitHub से कनेक्ट न होने पर Tor से अपडेट डाउनलोड किए जा सकते हैं।",
+        "fork": "GitHub पर Tribler Portable",
+        "upstream": "Tribler की आधिकारिक रिपॉज़िटरी",
+        "author": "फ़ोर्क के लेखक"
+    },
+    "PortableMaintenance": {
+        "windows": "Windows पर Maintenance.cmd चलाएँ",
+        "linux": "Linux पर ऐप के फ़ोल्डर से ./Maintenance.sh update या ./Maintenance.sh backup चलाएँ"
+    },
     "PortableTor": {
         "description": "Tribler सिर्फ़ अपडेट के लिए Tor का इस्तेमाल करता है, जब GitHub से सीधे कनेक्ट नहीं हो पाता।",
         "remove": "Tor हटाएँ",

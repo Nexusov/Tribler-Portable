@@ -1,17 +1,10 @@
 import {useTranslation} from "react-i18next";
 import type {PortableUpdateStatus} from "@/models/portable-update.types";
-import {releaseUrl} from "./watchUpdate";
+import {ExternalLink} from "@/components/ExternalLink";
+import {releaseUrl} from "@/config/project";
 
 export function ReleaseLink({version}: Pick<PortableUpdateStatus, "version">) {
     const {t} = useTranslation();
 
-    return (
-        <a
-            className="inline-block underline underline-offset-2"
-            href={releaseUrl(version)}
-            target="_blank"
-            rel="noopener noreferrer">
-            {t("PortableReleaseLink")}
-        </a>
-    );
+    return <ExternalLink href={releaseUrl(version)}>{t("PortableReleaseLink")}</ExternalLink>;
 }

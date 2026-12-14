@@ -62,7 +62,7 @@ Conversion requires a completed file and does not support seeking. FFmpeg is opt
 
 On startup, Tribler checks GitHub for a newer stable release. If a direct check or download fails
 because of a connection problem, Tribler retries once through Tor. Torrents never use Tor.
-Remove or download Tor again under **Settings → Versions**. Restoring it requires access to the
+Remove or download Tor again under **Settings → Anonymity**. Restoring it requires access to the
 [Tor Project](https://dist.torproject.org/torbrowser/). Updates remember your choice.
 
 Choose **Update** at the bottom of the sidebar and confirm. Transfers continue while the archive downloads.

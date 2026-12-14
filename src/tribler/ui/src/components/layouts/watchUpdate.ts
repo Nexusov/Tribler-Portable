@@ -2,11 +2,6 @@ import type {WatchStatusOptions, WatchUpdateOptions} from "./types";
 import type {PortableUpdateStatus, TorStatus} from "@/models/portable-update.types";
 
 const POLL_INTERVAL_MS = 1000;
-const RELEASES_URL = "https://github.com/Nexusov/Tribler-Portable/releases";
-
-export function releaseUrl(version: string | null) {
-    return version && /^\d+\.\d+\.\d+$/.test(version) ? `${RELEASES_URL}/tag/v${version}` : `${RELEASES_URL}/latest`;
-}
 
 export function isPending(state: PortableUpdateStatus["state"] | TorStatus["state"]) {
     return ["checking", "downloading", "busy", "installing", "removing"].includes(state);
