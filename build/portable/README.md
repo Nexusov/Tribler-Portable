@@ -81,14 +81,17 @@ Start only one copy of a profile at a time. To roll back, quit and restore the o
 
 ## Build from source
 
+Use [main](https://github.com/Nexusov/Tribler-Portable/tree/main) for stable builds and
+[dev](https://github.com/Nexusov/Tribler-Portable/tree/dev) for work on the next release.
+
 For Linux, follow the [Linux workflow](../../.github/workflows/linux.yml) on Ubuntu 22.04.
 It builds the patched Rust wheel and web interface, then packages the client with cx_Freeze.
 
 For Windows, use Windows x64,
 CPython 3.12 x64, Node.js 22, Git, PowerShell 7 and 7-Zip with NSIS support. For the tunnel module, install
 stable Rust with the MSVC toolchain, Visual Studio C++ Build Tools and Perl. Download
-[Tribler_8.4.3_x64.exe](https://github.com/Tribler/tribler/releases/tag/v8.4.3) to the root of your
-[portable checkout](https://github.com/Nexusov/Tribler-Portable/tree/portable). The build verifies the installer checksum and extracts it without running it.
+[Tribler_8.4.3_x64.exe](https://github.com/Tribler/tribler/releases/tag/v8.4.3) to the repository root.
+The build verifies the installer checksum and extracts it without running it.
 
 Run these commands in PowerShell from the repository root.
 
