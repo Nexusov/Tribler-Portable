@@ -94,6 +94,13 @@ class MockTunnelsWithRust(MockIPv8):
         self.strategies = []
         self.dht = None
 
+    async def stop(self) -> None:
+        """Match IPv8 shutdown order so discovery cannot race the Rust endpoint's close."""
+        try:
+            await self.overlay.unload()
+        finally:
+            await self.endpoint.close()
+
 
 async def start_http_server(port: int, response: str) -> web.AppRunner:
     """
@@ -322,6 +329,14 @@ class TestAnonymousDownload(TestBase[TriblerTunnelCommunity]):
             self.assertFalse(settings[key], key)
         target = download.config.get_dest_dir() / "ubuntu-15.04-desktop-amd64.iso"
         self.assertEqual(target.read_bytes(), bytes([1] * 524288))
+
+    async def test_stop_drains_overlay_tasks_before_endpoint_close(self) -> None:
+        """A discovery timer must not poll the Rust endpoint while it is closing."""
+        node = self.nodes.pop()
+        endpoint_states: list[bool] = []
+        node.overlay.register_shutdown_task(lambda: endpoint_states.append(node.endpoint.is_open()))
+        await node.stop()
+        self.assertEqual(endpoint_states, [True])
 
     async def test_switch_to_direct_without_pause(self) -> None:
         """A stalled one-hop transfer can resume on an explicitly selected direct session."""
