@@ -1,5 +1,13 @@
 # Tribler Portable
 
+## [1.1.3](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.3)
+
+* Check for updates at startup and install verified releases in the same folder after confirmation.
+* Retry failed GitHub connections through optional Tor. Remove or restore it in **Settings → Anonymity**.
+* Save valid settings automatically. Add release links to **Versions** and project details to **About**.
+* Clear stale transfer state when changing anonymity levels and keep searching for exits when transfers stall.
+* Fix HTTP tracker requests after UDP traffic on the same tunnel and retry stalled uTP transfers sooner.
+
 ## [1.1.2](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.2)
 
 * Set up, check or remove optional Windows Firewall rules for the current executable.
