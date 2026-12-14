@@ -1,6 +1,6 @@
 import {NavLink} from "react-router-dom";
 import {Icons} from "@/components/icons";
-import {appConfig} from "@/config/app";
+import {appConfig, portableVersion} from "@/config/app";
 import {Button} from "@/components/ui/button";
 import {ExitIcon, ReloadIcon} from "@radix-ui/react-icons";
 import {ModeToggle} from "../mode-toggle";
@@ -12,7 +12,6 @@ import {useInterval} from "@/hooks/useInterval";
 import {Dialog, DialogContent, DialogHeader, DialogTitle} from "../ui/dialog";
 import {useEffect, useRef, useState} from "react";
 import toast, {Toaster} from "react-hot-toast";
-import {portableVersion} from "@/config/app";
 import {DialogDescription} from "@radix-ui/react-dialog";
 import {Ban, Loader} from "lucide-react";
 import {useTranslation} from "react-i18next";
@@ -114,14 +113,7 @@ export function Header() {
                     <div className="mr-4 hidden md:flex">
                         <NavLink to="/" className="mr-6 flex items-center space-x-2">
                             <Icons.logo className="h-8 w-6 text-tribler pt-1" />
-                            <span className="font-bold text-2xl text-tribler">
-                                {appConfig.name}
-                                {portableVersion && (
-                                    <span className="block whitespace-nowrap text-xs font-medium text-muted-foreground">
-                                        {portableVersion} · Stable
-                                    </span>
-                                )}
-                            </span>
+                            <span className="font-bold text-2xl text-tribler">{appConfig.name}</span>
                         </NavLink>
                     </div>
                     <a href="/" className="mr-6 flex items-center space-x-2 md:hidden">

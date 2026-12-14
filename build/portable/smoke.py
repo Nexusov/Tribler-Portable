@@ -116,7 +116,9 @@ def smoke(archive: Path) -> None:
             assert not (root / directory).exists()
         with running(root) as first:
             page = first.request("/ui/").decode()
-            assert "Tribler Portable" in page
+            assert "<title>Tribler</title>" in page
+            assert 'rel="icon" type="image/x-icon" href="./favicon.ico"' in page
+            assert first.request("/ui/favicon.ico") == (root / "lib/tribler/ui/dist/favicon.ico").read_bytes()
             asset = re.search(r'src="\./(assets/index-[\w-]+\.js)"', page)
             assert asset and b"StrictBlocked" in first.request("/ui/" + asset[1])
             version = (root / "portable-version.txt").read_text(encoding="ascii").strip()

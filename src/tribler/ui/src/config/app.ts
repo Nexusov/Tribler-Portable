@@ -6,5 +6,5 @@ const tag = document.querySelector<HTMLMetaElement>('meta[name="portable-version
 export const portableVersion = tag?.startsWith("v") ? tag.slice(1) : "";
 
 export const appConfig: AppConfig = {
-    name: portableVersion ? "Tribler Portable" : "Tribler",
+    name: "Tribler",
 };
