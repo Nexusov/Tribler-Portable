@@ -68,6 +68,44 @@ class TestExitDiscovery(unittest.TestCase):
         discovery.step()
         self.assertEqual(2, self.overlay.send_introduction_request.call_count)
 
+    def test_pending_download_walks_orphan_within_budget(self) -> None:
+        orphan = ("1.1.1.1", 4321)
+        self.overlay.get_peers.return_value = [self.relay, Mock(address=("8.8.4.4", 1234))]
+        self.overlay.get_walkable_addresses.return_value = [orphan]
+        self.overlay.network.get_walkable_addresses.return_value = [orphan]
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        discovery.step()
+        self.overlay.walk_to.assert_called_once_with(orphan)
+        self.overlay.send_introduction_request.assert_called_once()
+        discovery.step()
+        self.overlay.walk_to.assert_called_once_with(orphan)
+
+    def test_pending_walk_only_uses_public_unverified_tunnel_addresses(self) -> None:
+        public = ("1.1.1.1", 4321)
+        other_service = ("8.8.4.4", 1234)
+        private = ("10.0.0.1", 1234)
+        self.overlay.get_peers.return_value = [self.relay]
+        self.overlay.get_walkable_addresses.return_value = [public, private, self.exit.address]
+        self.overlay.network.get_walkable_addresses.return_value = [public, private, other_service]
+        self.overlay.network.get_introductions_from.return_value = [public, other_service, self.exit.address, private]
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        discovery.step()
+        discovery.step()
+        self.overlay.walk_to.assert_called_once_with(public)
+
+    def test_orphan_walk_requires_pending_download(self) -> None:
+        orphan = ("1.1.1.1", 4321)
+        self.overlay.get_walkable_addresses.return_value = [orphan]
+        self.overlay.network.get_walkable_addresses.return_value = [orphan]
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.step()
+        self.overlay.walk_to.assert_not_called()
+        discovery.set_waiting(True)
+        discovery.step()
+        self.overlay.walk_to.assert_called_once_with(orphan)
+
     def test_pending_download_retries_in_short_intervals(self) -> None:
         self.overlay.get_peers.return_value = [self.relay]
         self.overlay.get_walkable_addresses.return_value = []

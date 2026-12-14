@@ -5,7 +5,7 @@ import json
 import logging
 import time
 from ipaddress import IPv4Address
-from random import shuffle
+from random import choice, shuffle
 from typing import TYPE_CHECKING
 
 from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, PEER_FLAG_RELAY
@@ -130,6 +130,18 @@ class ExitDiscovery:
         shuffle(peers)
         available = set(self.overlay.get_walkable_addresses()).difference(self.recent)
         remaining = PARALLEL_WALKS
+        if self.waiting and available:
+            # The tunnel overlay can still list peers already verified for another service.
+            available.intersection_update(self.overlay.network.get_walkable_addresses())
+            available = {addr for addr in available if len(addr) == 2 and public_address(*addr)}
+            if available:
+                # Spend one slot on a hint even if its introducing peer is gone.
+                target = choice(tuple(available))
+                self.overlay.walk_to(target)
+                available.remove(target)
+                self.recent[target] = now + RETRY_INTERVAL
+                remaining -= 1
+
         for peer in peers:
             suggestions = self.overlay.network.get_introductions_from(peer)
             target = next((addr for addr in reversed(suggestions) if addr in available), None)

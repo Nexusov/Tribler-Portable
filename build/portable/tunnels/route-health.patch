@@ -1,0 +1,47 @@
+diff --git a/src/community/socks5.rs b/src/community/socks5.rs
+--- a/src/community/socks5.rs
++++ b/src/community/socks5.rs
+@@ -184,5 +184,6 @@
+                 match self.perform_http_request(address, &buffer[..request_len]).await {
+                     Ok(http_response) => {
+-                        let _ = conn.write(&http_response).await;
++                        conn.write_all(&http_response).await
++                            .map_err(|e| format!("failed to send tracker response: {e}"))?;
+                     }
+                     Err(e) => {
+@@ -243,4 +244,7 @@
+         };
+
++        // Register before sending so a fast first fragment cannot be lost.
++        let prefix = "HTTPRequest".to_owned();
++        let (mut rx, _guard) = self.request_cache.add(prefix.clone(), identifier, 100);
+         match self.rt.send_cell(&payload, None).await {
+             Ok(_) => debug!("Sending http-request over circuit {}", cid),
+@@ -248,7 +252,4 @@
+         };
+
+-        // Wait for a response
+-        let prefix = "HTTPRequest".to_owned();
+-        let (mut rx, _guard) = self.request_cache.add(prefix.clone(), identifier, 100);
+         let result = timeout(Duration::new(5, 0), async {
+             let mut parts: HashMap<u16, Vec<u8>> = HashMap::new();
+@@ -458,5 +459,18 @@
+         options.sort_by_key(|&(_, is_empty)| is_empty);
+
+-        let Some(&(circuit, is_empty)) = options.iter().take(2).choose(&mut rand::rng()) else {
++        options.truncate(2);
++        let activity = |c: &Arc<Circuit>| {
++            let last = c.stats.last_received.load(std::sync::atomic::Ordering::Relaxed);
++            (c.creation_time, last)
++        };
++        let preferred = match options.as_slice() {
++            [(a, _), (b, _)] => crate::community::udp_fast_path::responsive_route(
++                util::get_time(), [activity(a), activity(b)],
++            ),
++            _ => None,
++        };
++        let selected = preferred.and_then(|i| options.get(i))
++            .or_else(|| options.iter().choose(&mut rand::rng()));
++        let Some(&(circuit, is_empty)) = selected else {
+             return None;
+         };

@@ -1,0 +1,106 @@
+diff --git a/src/community.rs b/src/community.rs
+index ef5231e..2866660 100644
+--- a/src/community.rs
++++ b/src/community.rs
+@@ -16,6 +16,7 @@ pub mod socks5;
+ pub mod speedtest;
+ pub mod tasks;
+ pub mod tunnels;
++mod udp_fast_path;
+ 
+ pub use tunnels::TunnelCommunity;
+ 
+diff --git a/src/community/socks5.rs b/src/community/socks5.rs
+index b048906..e1f6394 100644
+--- a/src/community/socks5.rs
++++ b/src/community/socks5.rs
+@@ -23,6 +23,7 @@ use crate::community::serialization::{ip_to_circuit_id, CellPayload};
+ use crate::community::serialization::{
+     Address, HTTPRequestPayload, HTTPResponsePayload, Socks5Payload, VarLenH,
+ };
++use crate::community::udp_fast_path::{claim_succeeded, ipv4_payload};
+ use crate::request_cache::RequestCache;
+ use crate::transport::buffer::Buffer;
+ use crate::util;
+@@ -329,7 +330,8 @@ impl UDPAssociate {
+                         connected = true;
+                     }
+ 
+-                    let Some((target, buffer, circuit_id)) = self.process_socks5_packet(&buf[..size], &mut retries).await
++                    let Some((target, buffer, circuit_id)) =
++                        self.process_socks5_packet(&mut buf[..size], &mut retries).await
+                     else {
+                         continue;
+                     };
+@@ -346,16 +348,32 @@ impl UDPAssociate {
+         }
+     }
+ 
+-    async fn process_socks5_packet(&self, buf: &[u8], retries: &mut RetryWindows<Address>) -> Option<(SocketAddr, Buffer, u32)> {
++    async fn process_socks5_packet(
++        &self,
++        buf: &mut [u8],
++        retries: &mut RetryWindows<Address>,
++    ) -> Option<(SocketAddr, Buffer, u32)> {
++        if let Some((addr, data)) = ipv4_payload(buf) {
++            return self.process_datagram(Address::V4(addr), data, retries).await;
++        }
++
+         let (_, mut pkt) = match Socks5Payload::from_bytes((buf, 0)) {
+             Ok(res) => res,
+             Err(e) => {
+-                error!("Failed to decode SOCKS5 payload zero-copy: {}", e);
++                error!("Failed to decode SOCKS5 payload: {}", e);
+                 return None;
+             }
+         };
++        self.process_datagram(pkt.dst, &mut pkt.data.data, retries).await
++    }
+ 
+-        let Some(circuit_id) = self.select_circuit(&pkt.dst) else {
++    async fn process_datagram(
++        &self,
++        dst: Address,
++        data: &mut [u8],
++        retries: &mut RetryWindows<Address>,
++    ) -> Option<(SocketAddr, Buffer, u32)> {
++        let Some(circuit_id) = self.select_circuit(&dst) else {
+             warn!("No {}-hop circuits available, dropping packet", self.hops);
+             return None;
+         };
+@@ -372,15 +390,14 @@ impl UDPAssociate {
+                     }
+                 };
+                 let raw_buf = buffer.inner.as_mut().unwrap();
+-                let data = &mut pkt.data.data;
+                 if circuit.circuit_type == CircuitType::Data
+                     && crate::community::serialization::could_be_utp(data)
+                 {
+-                    retries.observe(&pkt.dst, data);
++                    retries.observe(&dst, data);
+                 }
+ 
+                 let mut cell =
+-                    match CellPayload::from_data(circuit_id, &pkt.dst, &origin, &pkt.data.data, raw_buf) {
++                    match CellPayload::from_data(circuit_id, &dst, &origin, data, raw_buf) {
+                         Ok(c) => c,
+                         Err(e) => {
+                             error!("Error creating data cell for circuit {circuit_id}: {e}");
+@@ -464,13 +481,10 @@ impl UDPAssociate {
+         let circuit_id = circuit.circuit_id;
+ 
+         if is_empty {
+-            circuit.socket.rcu(|old_socket| {
+-                if old_socket.is_none() {
+-                    Some(Arc::clone(&self.socket))
+-                } else {
+-                    Option::<Arc<UdpSocket>>::clone(old_socket)
+-                }
+-            });
++            let previous = circuit.socket.compare_and_swap(&None::<Arc<_>>, Some(self.socket.clone()));
++            if !claim_succeeded(&previous, &self.socket) {
++                return None;
++            }
+ 
+             info!(
+                 "Connected circuit {} to associate socket {} ({} hops)",
