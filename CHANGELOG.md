@@ -1,5 +1,12 @@
 # Tribler Portable
 
+## [1.1.6](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.6)
+
+* Send magnet links and torrent files to the most recently active responsive tab. Queue requests and mark the tab when the browser blocks focus.
+* Ask before a direct magnet lookup. Cancel stale lookups when the route changes and retry timeouts once on the selected route.
+* Show peer and tunnel status when metadata is unavailable.
+* Prioritize fresh exit node candidates and allow one tracker-assisted magnet lookup during DHT startup.
+
 ## [1.1.5](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.5)
 
 * Fix editing and resetting bandwidth limits on the schedule chart.
