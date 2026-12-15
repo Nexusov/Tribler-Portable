@@ -1,7 +1,7 @@
 import axios, {AxiosError} from "axios";
 
 export interface ErrorDict {
-    error: {handled: boolean; message: string};
+    error: {handled: boolean; message: string; peers?: number; no_tunnel?: boolean};
     errorCode?: number;
 }
 

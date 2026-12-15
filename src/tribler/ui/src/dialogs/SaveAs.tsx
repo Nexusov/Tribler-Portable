@@ -31,6 +31,8 @@ import {FileTreeItem} from "@/models/file.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
 import {Icons} from "@/components/icons";
 import {EasyTooltip} from "@/components/ui/tooltip";
+import {lookupMagnet, MAX_MAGNET_ATTEMPTS} from "./magnet";
+import type {DialogDownloadConfig} from "./types";
 
 function startDownloadCallback(response: any, t: TFunction) {
     // We have to receive a translation function. Otherwise, we violate React's hook scoping.
@@ -106,6 +108,7 @@ const toggleTree = (tree: FileTreeItem, included: boolean = true) => {
 
 export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & DialogProps) {
     const {uri, torrent} = props;
+    const isMagnet = !torrent && !!uri?.startsWith("magnet:");
 
     const {t} = useTranslation();
 
@@ -117,6 +120,9 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     const [description, setDescription] = useState<string>("");
     const [files, setFiles] = useState<FileTreeItem[]>([]);
     const dialogSignal = useRef<AbortSignal | undefined>(undefined);
+    const lookupController = useRef<AbortController | undefined>(undefined);
+    const [attempt, setAttempt] = useState(1);
+    const [directConfirmed, setDirectConfirmed] = useState(false);
     const [starting, setStarting] = useState(false);
     const [dirspaceStatistics, setDirspaceStatistics] = useState<DirspaceStatistics | undefined>(undefined);
 
@@ -134,7 +140,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         () => getFileColumns({onSelectedFiles: OnSelectedFilesChange}),
         [OnSelectedFilesChange]
     );
-    const [params, setParams] = useState<DownloadConfig>({
+    const [params, setParams] = useState<DialogDownloadConfig>({
         destination: "",
         anon_hops: 0,
         selected_files: undefined,
@@ -195,6 +201,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             setDescription("");
             setWarning(undefined);
             setStarting(false);
+            setDirectConfirmed(false);
             setMoveCompleted(false);
             setError(undefined);
             setExists(false);
@@ -215,10 +222,10 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.safeseeding_enabled;
             const safeDownloading =
                 triblerService.strictAnonymityActive || newSettings.libtorrent.download_defaults.anonymity_enabled;
-            const initial: DownloadConfig = {
+            const initial: DialogDownloadConfig = {
                 destination: newSettings?.libtorrent.download_defaults.saveas ?? "",
                 completed_dir: newSettings?.libtorrent.download_defaults.completed_dir ?? "",
-                anon_hops: safeDownloading ? newSettings.libtorrent.download_defaults.number_hops : 0,
+                anon_hops: safeDownloading ? newSettings.libtorrent.download_defaults.number_hops || 1 : 0,
                 safe_seeding: safeSeeding,
                 selected_files: undefined,
                 auto_managed: newSettings?.libtorrent.download_defaults.auto_managed === true,
@@ -232,49 +239,93 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 return;
             }
 
-            // Retrieve metainfo
-            let response;
-            let magnet_selected_files = null;
-            if (torrent) {
-                response = await triblerService.getMetainfoFromFile(torrent);
-            } else if (uri) {
-                response = await triblerService.getMetainfo(uri, false, {signal: controller.signal});
-                magnet_selected_files = new URLSearchParams(uri).get("so");
-            }
-
-            if (controller.signal.aborted) {
-                return;
-            }
-
-            if (response === undefined) {
-                setError(`${t("ToastErrorGetMetainfo")} ${t("ToastErrorGenNetworkErr")}`);
-            } else if (isErrorDict(response)) {
-                setError(`${t("ToastErrorGetMetainfo")} ${response.error.message}`);
-            } else if (response) {
-                var files = response.files;
-                files.sort((f1: any, f2: any) => (f1.name > f2.name ? 1 : -1));
-                files = filesToTree(
-                    files,
-                    response.name,
-                    magnet_selected_files === null ? new Set() : unwrapMagnetSO(magnet_selected_files)
-                );
-                setFiles(files);
-                setParams((prev) => ({...prev, selected_files: getSelectedFilesFromTree(files[0])}));
-                setExists(!!response.download_exists);
-                setDescription(response.description);
-                setWarning(
-                    !("valid_certificate" in response) || response.valid_certificate == true
-                        ? undefined
-                        : t("HTTPSCertificateInvalid")
-                );
+            if (!isMagnet || initial.anon_hops) {
+                await loadMetadata(initial.anon_hops);
             }
         }
         reload();
 
         return () => {
             controller.abort();
+            lookupController.current?.abort();
         };
     }, [props.open, uri, torrent]);
+
+    async function loadMetadata(hops: number) {
+        lookupController.current?.abort();
+        lookupController.current = new AbortController();
+        const {signal} = lookupController.current;
+        setError(undefined);
+
+        let response;
+        if (torrent) {
+            response = await triblerService.getMetainfoFromFile(torrent);
+        } else if (uri && isMagnet) {
+            response = await lookupMagnet({
+                hops,
+                signal,
+                onAttempt: setAttempt,
+                load: (route) => triblerService.getMetainfo(uri, false, {signal, hops: route}),
+            });
+        } else if (uri) {
+            response = await triblerService.getMetainfo(uri, false, {signal});
+        }
+
+        if (signal.aborted) {
+            return;
+        }
+
+        if (response === undefined) {
+            setError(`${t("ToastErrorGetMetainfo")} ${t("ToastErrorGenNetworkErr")}`);
+            return;
+        }
+
+        if (isErrorDict(response)) {
+            const {peers, message} = response.error;
+
+            if (isMagnet && response.errorCode === 504 && peers !== undefined) {
+                const noPeers = response.error.no_tunnel ? "MagnetNoTunnel" : "MagnetNoPeers";
+                setError(peers === 0 ? t(noPeers) : t("MagnetPeersTimeout", {peers}));
+                return;
+            }
+
+            setError(`${t("ToastErrorGetMetainfo")} ${message}`);
+            return;
+        }
+
+        const selected = isMagnet ? new URLSearchParams(uri).get("so") : null;
+        const tree = filesToTree(
+            response.files.sort((a, b) => (a.name > b.name ? 1 : -1)),
+            response.name,
+            selected === null ? new Set() : unwrapMagnetSO(selected)
+        );
+        setFiles(tree);
+        setParams((prev) => ({...prev, selected_files: getSelectedFilesFromTree(tree[0]), only_metadata: false}));
+        setExists(response.download_exists);
+        setDescription(response.description);
+        setWarning(
+            "valid_certificate" in response && !response.valid_certificate ? t("HTTPSCertificateInvalid") : undefined
+        );
+    }
+
+    function changeHops(hops: number) {
+        if (hops === params.anon_hops || starting || !settings) {
+            return;
+        }
+
+        const restart = isMagnet && files.length === 0;
+
+        if (restart && hops === 0 && !window.confirm(t("ConfirmDirectMagnet"))) {
+            return;
+        }
+
+        setDirectConfirmed(restart && hops === 0);
+        setParams((prev) => ({...prev, anon_hops: hops, safe_seeding: hops > 0 || prev.safe_seeding}));
+
+        if (restart) {
+            void loadMetadata(hops);
+        }
+    }
 
     async function confirmDownload() {
         const signal = dialogSignal.current;
@@ -285,6 +336,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
 
         if (
             params.anon_hops === 0 &&
+            !directConfirmed &&
             !window.confirm(t("ConfirmDirect", "Direct transfers expose your IP address to peers. Continue?"))
         ) {
             return;
@@ -327,7 +379,9 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         navigate("/downloads/all");
     }
 
-    const canStartWithoutMetadata = !!error && uri?.startsWith("magnet:");
+    const canStartWithoutMetadata = !!error && isMagnet && !!settings;
+    const needsConsent = isMagnet && !!settings && params.anon_hops === 0 && !directConfirmed;
+    const method = t(params.anon_hops !== 0 ? "anonymously" : "directly");
     return (
         <Dialog {...props}>
             <DialogContent className="max-w-5xl">
@@ -411,13 +465,45 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                     </>
                 )}
 
-                {error === undefined && files.length === 0 && (
-                    <div className="flex justify-center p-5">
-                        {t("LoadingTorrent", {method: t(params.anon_hops !== 0 ? "anonymously" : "directly")})}
-                        <Icons.spinner className="h-6 w-6 mx-3" />
+                {needsConsent && files.length === 0 && (
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+                        {t("ConfirmDirectMagnet")}
+                        <Button
+                            type="button"
+                            variant="outline"
+                            onClick={() => {
+                                setDirectConfirmed(true);
+                                void loadMetadata(0);
+                            }}>
+                            {t("DirectMagnetLookup")}
+                        </Button>
                     </div>
                 )}
-                {error !== undefined && <span className="text-center text-tribler text-sm">Error: {error}</span>}
+                {!needsConsent && error === undefined && files.length === 0 && (
+                    <div className="flex justify-center p-5" role="status">
+                        {settings &&
+                            (isMagnet
+                                ? t("MagnetSearching", {method, attempt, total: MAX_MAGNET_ATTEMPTS})
+                                : t("LoadingTorrent", {method}))}
+                        <Icons.spinner aria-hidden="true" className="h-6 w-6 mx-3" />
+                    </div>
+                )}
+                {error !== undefined && (
+                    <div className="flex flex-wrap items-center justify-center gap-3 text-center text-sm">
+                        <span className="text-tribler" role="alert">
+                            {error}
+                        </span>
+                        {canStartWithoutMetadata && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                disabled={starting}
+                                onClick={() => loadMetadata(params.anon_hops)}>
+                                {t("PortableRetry")}
+                            </Button>
+                        )}
+                    </div>
+                )}
 
                 <div className="flex items-center space-x-2 mt-5">
                     <Checkbox
@@ -434,17 +520,10 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 <div className="flex items-center space-x-2">
                     <Checkbox
                         checked={params.anon_hops !== 0}
-                        disabled={triblerService.strictAnonymityActive}
-                        onCheckedChange={(value) => {
-                            setParams({
-                                ...params,
-                                anon_hops:
-                                    params.anon_hops !== 0
-                                        ? 0
-                                        : (settings?.libtorrent.download_defaults.number_hops ?? 1),
-                                safe_seeding: value ? true : params.safe_seeding,
-                            });
-                        }}
+                        disabled={!settings || starting || triblerService.strictAnonymityActive}
+                        onCheckedChange={(value) =>
+                            changeHops(value ? settings?.libtorrent.download_defaults.number_hops || 1 : 0)
+                        }
                         id="download_anonymous"
                     />
                     <label
@@ -456,13 +535,12 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                     <div className="relative items-enter mb-3">
                         <Slider
                             className="w-64"
-                            value={[params.anon_hops === undefined ? 0 : params.anon_hops]}
+                            value={[params.anon_hops]}
                             min={triblerService.strictAnonymityActive ? 1 : 0}
                             max={3}
                             step={1}
-                            onValueChange={(value) => {
-                                setParams({...params, anon_hops: value[0]});
-                            }}
+                            disabled={!settings || starting}
+                            onValueChange={([hops]) => changeHops(hops)}
                         />
                         <label className="absolute left-0 text-xs">
                             {params.anon_hops == 0
