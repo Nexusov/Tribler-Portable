@@ -13,7 +13,7 @@ import json
 import logging
 import os
 import time
-from asyncio import CancelledError, Future, gather, iscoroutine, shield, sleep, wait_for
+from asyncio import CancelledError, Future, gather, iscoroutine, shield, sleep
 from binascii import hexlify, unhexlify
 from collections import defaultdict
 from copy import deepcopy
@@ -56,6 +56,14 @@ DEFAULT_DHT_ROUTERS = [
 ]
 
 logger = logging.getLogger(__name__)
+
+
+class MetainfoTimeout(TimeoutError):
+    """Report the peer count at the end of a metadata lookup."""
+
+    def __init__(self, peers: int) -> None:
+        self.peers = peers
+        super().__init__(f"Metadata lookup timed out. Connected peers: {peers}.")
 
 
 class StrictAnonymityError(ValueError):
@@ -145,6 +153,7 @@ class DownloadManager(TaskManager):
                                                            TemporaryDirectory(suffix="tribler_metainfo_tmpdir"))
         # Dictionary that maps infohashes to download instances. These include only downloads that have
         # been made specifically for fetching metainfo, and will be removed afterwards.
+        self._metainfo_lock = asyncio.Lock()
         self.metainfo_requests: dict[bytes, MetainfoLookup] = {}
         self.metainfo_cache: dict[bytes, MetainfoLookupResult] = {}
         """
@@ -549,80 +558,109 @@ class DownloadManager(TaskManager):
                                                               bytearray(decoded[b"r"][b"BFsd"]),
                                                               bytearray(decoded[b"r"][b"BFpe"]))
 
-    async def get_metainfo(self, infohash: bytes, timeout: float = 7, hops: int | None = -1,  # noqa: C901,PLR0912,PLR0915
-                           health_check: bool = False, url: str | None = None) -> MetainfoLookupResult | None:
-        """
-        Lookup metainfo for a given infohash. The mechanism works by joining the swarm for the infohash connecting
-        to a few peers, and downloading the metadata for the torrent.
+    async def _acquire_metainfo(self, infohash: bytes, hops: int, url: str | None,
+                                health_check: bool) -> Download | None:
+        """Share a pending handle only when it uses the requested route."""
+        self._check_download_hops(self._background_hops() if hops == -1 else hops)
+        pending = self.metainfo_requests.get(infohash)
+        if pending:
+            if pending.download.config.get_hops() == hops:
+                pending.pending += 1
+                return pending.download
+            if health_check:
+                return None
+            # A user changing routes supersedes the old temporary lookup.
+            self.metainfo_requests.pop(infohash)
+            await self.remove_download(pending.download, remove_content=True, remove_checkpoint=False)
 
-        :param infohash: The (binary) infohash to lookup metainfo for.
-        :param timeout: A timeout in seconds.
-        :param hops: the number of tunnel hops to use for this lookup. If None, use config default.
-        :param health_check: Whether we're doing a health check.
-        :param url: Optional URL. Can contain trackers info, etc.
-        :return: The metainfo
-        """
-        infohash_hex = hexlify(infohash)
+        if infohash in self.downloads:
+            return self.downloads[infohash]
+
+        atp = lt.parse_magnet_uri(url) if url and url.startswith("magnet") else lt.add_torrent_params()
+        atp.name, atp.url = "metainfo request", url or ""
+        if len(infohash) == 20:
+            atp.info_hashes = lt.info_hash_t(lt.sha1_hash(infohash), atp.info_hashes.v2)
+        else:
+            atp.info_hashes = lt.info_hash_t(atp.info_hashes.v1, lt.sha256_hash(infohash))
+        config = DownloadConfig.from_defaults(self.config)
+        config.set_hops(hops)
+        config.set_upload_mode(True)  # Only fetch metadata, never file contents.
+        config.set_auto_managed(False)
+        if self.metadata_tmpdir is not None:
+            config.set_dest_dir(self.metadata_tmpdir.name)
+        download = await self.start_download(tdef=TorrentDef(atp), config=config, hidden=True, checkpoint_disabled=True)
+        self.metainfo_requests[infohash] = MetainfoLookup(download, 1)
+        return download
+
+    async def _release_metainfo(self, infohash: bytes, download: Download) -> None:
+        async with self._metainfo_lock:
+            pending = self.metainfo_requests.get(infohash)
+            if pending is None or pending.download is not download:
+                return
+            pending.pending -= 1
+            if not pending.pending:
+                self.metainfo_requests.pop(infohash)
+                await self.remove_download(download, remove_content=True, remove_checkpoint=False)
+
+    @staticmethod
+    async def _wait_for_metadata(download: Download, timeout: float, disconnected: Callable[[], bool] | None) -> bool:
+        """Observe client disconnects without cancelling a shared metadata future."""
+        try:
+            async with asyncio.timeout(timeout):
+                if disconnected:
+                    while not download.future_metainfo.done():
+                        if disconnected():
+                            return False
+                        await asyncio.wait([download.future_metainfo], timeout=0.5)
+                await shield(download.future_metainfo)
+                return True
+        except CancelledError:
+            if download.future_metainfo.cancelled():
+                return False
+            raise
+        except TimeoutError:
+            raise MetainfoTimeout(download.lt_status.num_peers if download.lt_status else 0) from None
+
+    async def get_metainfo(self, infohash: bytes, timeout: float = 7, hops: int | None = -1,
+                           health_check: bool = False, url: str | None = None,
+                           disconnected: Callable[[], bool] | None = None) -> MetainfoLookupResult | None:
+        """Get cached metadata or join the swarm on the requested route until the caller leaves."""
         if infohash in self.metainfo_cache and not health_check:
-            logger.info("Returning metainfo from cache for %s", infohash_hex)
             return self.metainfo_cache[infohash]
 
-        tdef: TorrentDef | None = None
-        logger.info("Trying to fetch metainfo for %s", infohash_hex)
-        if infohash in self.metainfo_requests:
-            download = self.metainfo_requests[infohash].download
-            self.metainfo_requests[infohash].pending += 1
-            tdef = download.tdef
-        elif infohash in self.downloads:
-            download = self.downloads[infohash]
-            tdef = download.tdef
-        else:
-            atp = lt.parse_magnet_uri(url) if url and url.startswith("magnet") else lt.add_torrent_params()
-            atp.name, atp.url = "metainfo request", url or ""
-            if len(infohash) == 20:
-                atp.info_hashes = lt.info_hash_t(lt.sha1_hash(infohash), atp.info_hashes.v2)
-            else:
-                atp.info_hashes = lt.info_hash_t(atp.info_hashes.v1, lt.sha256_hash(infohash))
-            tdef = TorrentDef(atp)
-            dcfg = DownloadConfig.from_defaults(self.config)
-            dcfg.set_hops(hops or self.config.get("libtorrent/download_defaults/number_hops"))
-            dcfg.set_upload_mode(True)  # Upload mode should prevent libtorrent from creating files
-            dcfg.set_auto_managed(False)
-            if self.metadata_tmpdir is not None:
-                dcfg.set_dest_dir(self.metadata_tmpdir.name)
-            try:
-                download = await self.start_download(tdef=tdef, config=dcfg, hidden=True, checkpoint_disabled=True)
-            except (TypeError, StrictAnonymityError) as e:
-                logger.warning(e)
-                return None
-            self.metainfo_requests[infohash] = MetainfoLookup(download, 1)
-
-        t_start = time.time()
+        if hops is None:
+            hops = self.config.get("libtorrent/download_defaults/number_hops")
         try:
-            await wait_for(shield(download.future_metainfo), timeout)
-        except (CancelledError, TimeoutError) as e:
-            logger.warning("%s: %s (timeout=%f)", type(e).__name__, str(e), timeout)
-            logger.info("Failed to retrieve metainfo for %s", infohash_hex)
+            async with self._metainfo_lock:
+                download = await self._acquire_metainfo(infohash, hops, url, health_check)
+        except StrictAnonymityError:
+            if health_check:
+                return None
+            raise
+        except TypeError as error:
+            logger.warning("Cannot start metadata lookup: %s", error)
             return None
-        else:
-            logger.info("Successfully retrieved metainfo for %s", infohash_hex)
-            # Spend the remaining time we have left determining the swarm size.
+        if download is None:
+            return None
+
+        started = time.monotonic()
+        try:
+            if not await self._wait_for_metadata(download, timeout, disconnected):
+                return None
             if health_check:
                 download.set_max_download_rate(10)
                 download.set_max_upload_rate(10)
-                await asyncio.sleep(timeout - (time.time() - t_start))
+                await asyncio.sleep(timeout - (time.monotonic() - started))
             seeders, leechers = download.get_state().get_num_seeds_peers()
-            self.metainfo_cache[infohash] = MetainfoLookupResult(time=time.time(),
-                                                                 tdef=tdef,
-                                                                 seeders=seeders,
-                                                                 leechers=leechers)
-            return self.metainfo_cache[infohash]
+            result = MetainfoLookupResult(time=time.time(), tdef=download.tdef, seeders=seeders, leechers=leechers)
+            self.metainfo_cache[infohash] = result
+            return result
+        except MetainfoTimeout:
+            if health_check:
+                return None
+            raise
         finally:
-            if infohash in self.metainfo_requests:
-                self.metainfo_requests[infohash].pending -= 1
-                if self.metainfo_requests[infohash].pending <= 0:
-                    await self.remove_download(download, remove_content=True)
-                    self.metainfo_requests.pop(infohash, None)
+            await self._release_metainfo(infohash, download)
 
     def _task_cleanup_metainfo_cache(self) -> None:
         oldest_time = time.time() - METAINFO_CACHE_PERIOD
@@ -829,11 +867,12 @@ class DownloadManager(TaskManager):
         # Otherwise, e.g. if added to the Session init sequence, this results in startup
         # time increasing by 10-20 seconds.
         # See https://github.com/Tribler/tribler/issues/5319
-        try:
-            if hops in self.dht_ready_tasks:
-                await self.dht_ready_tasks[hops]
-        except CancelledError:
-            self._logger.warning("DHT readiness task was cancelled")
+        if hops in self.dht_ready_tasks:
+            await shield(self.dht_ready_tasks[hops])
+        # A dialog can close or switch routes while the DHT warms up.
+        download = self.downloads.get(infohash)
+        if download is None or download.tdef.atp is not atp:
+            return
         if not atp.save_path:
             atp.save_path = atp.name or (atp.ti.name() if atp.ti else "Unknown name")
         # Ensure the update_subscribe flag is set. This may not be the case when updating the hop count.

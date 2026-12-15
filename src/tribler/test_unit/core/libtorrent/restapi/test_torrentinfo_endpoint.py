@@ -9,7 +9,11 @@ from ipv8.test.REST.rest_base import MockRequest, response_to_json
 from ipv8.util import succeed
 
 import tribler
-from tribler.core.libtorrent.download_manager.download_manager import MetainfoLookup, MetainfoLookupResult
+from tribler.core.libtorrent.download_manager.download_manager import (
+    MetainfoLookup,
+    MetainfoLookupResult,
+    MetainfoTimeout,
+)
 from tribler.core.libtorrent.restapi.torrentinfo_endpoint import TorrentInfoEndpoint, recursive_unicode
 from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.restapi.rest_endpoint import HTTP_BAD_REQUEST, HTTP_INTERNAL_SERVER_ERROR
@@ -48,6 +52,30 @@ class TestTorrentInfoEndpoint(TestBase):
 
         self.assertEqual(HTTP_BAD_REQUEST, response.status)
         self.assertEqual("wrong value of 'hops' parameter: foo", response_body_json["error"]["message"])
+
+    async def test_magnet_default_route_timeout(self) -> None:
+        """Without a hop selection, use the anonymous metadata session."""
+        self.download_manager.get_metainfo = AsyncMock(side_effect=MetainfoTimeout(0))
+        uri = "magnet:?xt=urn:btih:" + "ab" * 20
+        response = await self.endpoint.get_torrent_info(MockRequest("/api/torrentinfo/uri", "POST", {"uri": uri}))
+        self.assertEqual(504, response.status)
+        self.assertEqual(-1, self.download_manager.get_metainfo.call_args.kwargs["hops"])
+        self.assertEqual(0, (await response_to_json(response))["error"]["peers"])
+
+    async def test_magnet_timeout_checks_selected_tunnel(self) -> None:
+        """Distinguish unavailable circuits from a swarm without peers."""
+        uri = "magnet:?xt=urn:btih:" + "ab" * 20
+        self.download_manager.get_metainfo = AsyncMock(side_effect=MetainfoTimeout(0))
+        tunnel = Mock()
+        self.endpoint.tunnel_community = tunnel
+        for hops, circuits, unavailable in [(0, 0, False), (1, 0, True), (2, 1, False)]:
+            tunnel.count_circuits.return_value = circuits
+            request = MockRequest("/api/torrentinfo/uri", "POST", {"uri": uri, "hops": hops})
+            response = await self.endpoint.get_torrent_info(request)
+            self.assertEqual(504, response.status)
+            self.assertEqual(unavailable, (await response_to_json(response))["error"]["no_tunnel"])
+        self.assertEqual(2, tunnel.count_circuits.call_count)
+        tunnel.count_circuits.assert_called_with(hops=2)
 
     async def test_get_torrent_info_bad_scheme(self) -> None:
         """

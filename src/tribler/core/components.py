@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from tribler.core.database.restapi.database_endpoint import DatabaseEndpoint
     from tribler.core.database.store import MetadataStore
     from tribler.core.libtorrent.restapi.downloads_endpoint import DownloadsEndpoint
+    from tribler.core.libtorrent.restapi.torrentinfo_endpoint import TorrentInfoEndpoint
     from tribler.core.restapi.rest_endpoint import RESTEndpoint
     from tribler.core.restapi.statistics_endpoint import StatisticsEndpoint
     from tribler.core.rss.restapi.endpoint import RSSEndpoint
@@ -312,6 +313,7 @@ class TunnelComponent(BaseLauncher["TriblerTunnelCommunity"]):
         When we are done launching, register our REST API.
         """
         cast("DownloadsEndpoint", session.rest_manager.get_endpoint("/api/downloads")).tunnel_community = community
+        cast("TorrentInfoEndpoint", session.rest_manager.get_endpoint("/api/torrentinfo")).tunnel_community = community
         cast("StatisticsEndpoint", session.rest_manager.get_endpoint("/api/statistics")).tunnel_community = community
         ipv8_root_ep = cast("IPv8RootEndpoint", session.rest_manager.get_endpoint("/api/ipv8"))
         cast("TunnelEndpoint", ipv8_root_ep.endpoints["/tunnel"]).tunnels = community

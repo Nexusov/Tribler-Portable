@@ -15,7 +15,12 @@ from ipv8.util import succeed
 import tribler
 from tribler.core.libtorrent.download_manager.download import Download
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig
-from tribler.core.libtorrent.download_manager.download_manager import DownloadManager, MetainfoLookup
+from tribler.core.libtorrent.download_manager.download_manager import (
+    DownloadManager,
+    MetainfoLookup,
+    MetainfoTimeout,
+    StrictAnonymityError,
+)
 from tribler.core.libtorrent.download_manager.download_state import DownloadState
 from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.notifier import Notifier
@@ -76,6 +81,82 @@ class TestDownloadManager(TestBase):
         atp.info_hash = atp.ti.info_hash()
         atp.info_hashes = atp.ti.info_hashes()
         return atp
+
+    async def test_magnet_direct_with_anonymous_default(self) -> None:
+        """Explicit zero must survive an anonymous default."""
+        self.manager.config.set("libtorrent/download_defaults/number_hops", 1)
+        config = self.create_mock_download_config()
+        with patch.object(self.manager, "start_download", AsyncMock(side_effect=TypeError)), self._patch_dlconfig(config):
+            await self.manager.get_metainfo(b"a" * 20, hops=0)
+        self.assertEqual(0, config.get_hops())
+
+    async def test_change_pending_magnet_route(self) -> None:
+        """An old lookup cannot supply or remove the replacement handle."""
+        infohash = b"a" * 20
+        first = Mock(future_metainfo=Future())
+        first.config.get_hops.return_value = 1
+        second = Mock(future_metainfo=Future())
+        second.config.get_hops.return_value = 0
+
+        async def shutdown(download: Download, **kwargs: bool) -> None:
+            download.future_metainfo.cancel()
+
+        with patch.object(self.manager, "start_download", AsyncMock(side_effect=[first, second])) as start, \
+                patch.object(self.manager, "remove_download", side_effect=shutdown) as remove, \
+                self._patch_dlconfig(self.create_mock_download_config()):
+            old = asyncio.create_task(self.manager.get_metainfo(infohash, hops=1, timeout=1))
+            await sleep(0)
+            new = asyncio.create_task(self.manager.get_metainfo(infohash, hops=0, timeout=1))
+            await sleep(0)
+            await sleep(0)
+            try:
+                self.assertEqual(2, start.await_count)
+                self.assertIs(second, self.manager.metainfo_requests[infohash].download)
+                self.assertFalse(second.future_metainfo.cancelled())
+            finally:
+                second.future_metainfo.cancel()
+                first.future_metainfo.cancel()
+                await asyncio.gather(old, new)
+            self.assertEqual([first, second], [c.args[0] for c in remove.await_args_list])
+            self.assertNotIn(infohash, self.manager.metainfo_requests)
+
+    async def test_strict_mode_rejects_direct_before_replacing_lookup(self) -> None:
+        """A blocked direct request cannot disturb the anonymous lookup."""
+        self.manager.strict_anonymity = True
+        infohash = b"a" * 20
+        pending = MetainfoLookup(Mock(), 1)
+        self.manager.metainfo_requests[infohash] = pending
+        with self.assertRaises(StrictAnonymityError):
+            await self.manager.get_metainfo(infohash, hops=0)
+        self.assertIs(pending, self.manager.metainfo_requests[infohash])
+
+    async def test_metainfo_timeout_preserves_other_waiter(self) -> None:
+        """Report connected peers while keeping a shared request alive."""
+        infohash = b"a" * 20
+        download = Mock(future_metainfo=Future(), lt_status=Mock(num_peers=4))
+        download.config.get_hops.return_value = 1
+        pending = MetainfoLookup(download, 1)
+        self.manager.metainfo_requests[infohash] = pending
+        with self.assertRaises(MetainfoTimeout) as error:
+            await self.manager.get_metainfo(infohash, hops=1, timeout=0, disconnected=lambda: False)
+        self.assertEqual(4, error.exception.peers)
+        self.assertEqual(1, pending.pending)
+        self.assertFalse(download.future_metainfo.done())
+
+    async def test_closed_dialog_during_dht_startup(self) -> None:
+        """A delayed add must not join the swarm after the last caller disconnects."""
+        infohash = b"a" * 20
+        ready = Future()
+        self.manager.dht_ready_tasks[0] = ready
+        with self._patch_dlconfig(self.create_mock_download_config()):
+            result = await self.manager.get_metainfo(infohash, hops=0, disconnected=lambda: True)
+        self.assertIsNone(result)
+        self.assertNotIn(infohash, self.manager.downloads)
+        self.assertNotIn(infohash, self.manager.metainfo_requests)
+        ready.set_result(None)
+        await sleep(0)
+        await sleep(0)
+        self.manager.ltsessions[0].result().async_add_torrent.assert_not_called()
 
     async def test_get_metainfo_valid_metadata(self) -> None:
         """

@@ -24,7 +24,7 @@ from marshmallow.fields import Boolean, Integer, List, Nested, String
 from yarl import URL
 
 from tribler.core.database.orm_bindings.torrent_metadata import tdef_to_metadata_dict
-from tribler.core.libtorrent.download_manager.download_manager import StrictAnonymityError
+from tribler.core.libtorrent.download_manager.download_manager import MetainfoTimeout, StrictAnonymityError
 from tribler.core.libtorrent.torrentdef import TorrentDef
 from tribler.core.libtorrent.uris import unshorten, url_to_path
 from tribler.core.notifier import Notification
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from aiohttp.web_request import Request
 
     from tribler.core.libtorrent.download_manager.download_manager import DownloadManager
+    from tribler.core.tunnel.community import TriblerTunnelCommunity
 
 logger = logging.getLogger(__name__)
 
@@ -118,6 +119,7 @@ class TorrentInfoEndpoint(RESTEndpoint):
         """
         super().__init__()
         self.download_manager = download_manager
+        self.tunnel_community: TriblerTunnelCommunity | None = None
         self.app.add_routes([web.post("/uri", self.get_torrent_info),
                              web.put("/file", self.get_torrent_info_from_file)])
 
@@ -185,17 +187,17 @@ class TorrentInfoEndpoint(RESTEndpoint):
         """
         params = await request.json()
         hops = params.get("hops")
-        i_hops = 0
+        i_hops = -1
         p_uri = params.get("uri")
         skip_check_metainfo = params.get("skipmagnet", False)
-        if hops:
-            try:
-                i_hops = int(hops)
-            except ValueError:
+        if hops is not None:
+            if str(hops) not in {"-1", "0", "1", "2", "3"}:
                 return RESTResponse({"error": {
                                         "handled": True,
                                         "message": f"wrong value of 'hops' parameter: {hops}"
                                     }}, status=HTTP_BAD_REQUEST)
+
+            i_hops = int(hops)
 
         if not p_uri:
             return RESTResponse({"error": {
@@ -211,6 +213,7 @@ class TorrentInfoEndpoint(RESTEndpoint):
         uri, valid_cert = await unshorten(p_uri)
         scheme = URL(uri).scheme
 
+        magnet = None
         torrent_def: TorrentDef | None = None
         if scheme == "file":
             file_path = url_to_path(uri)
@@ -245,21 +248,7 @@ class TorrentInfoEndpoint(RESTEndpoint):
                                     }}, status=HTTP_INTERNAL_SERVER_ERROR)
 
             if response.startswith(b"magnet"):
-                try:
-                    infohash = TorrentDef(lt.parse_magnet_uri(uri)).infohash
-                except RuntimeError as e:
-                    return RESTResponse(
-                        {"error": {
-                            "handled": True,
-                            "message": f"Error while getting an infohash from magnet: {e.__class__.__name__}: {e}"
-                        }}, status=HTTP_INTERNAL_SERVER_ERROR
-                    )
-
-                if not skip_check_metainfo:
-                    lookup = (await self.download_manager.get_metainfo(infohash, timeout=60, hops=i_hops,
-                                                                       url=response.decode()))
-                    if lookup is not None:
-                        torrent_def = lookup["tdef"]
+                magnet = response.decode()
             else:
                 try:
                     torrent_def = TorrentDef.load_from_memory(response)
@@ -272,10 +261,13 @@ class TorrentInfoEndpoint(RESTEndpoint):
                         }}, status=HTTP_INTERNAL_SERVER_ERROR
                     )
         elif scheme == "magnet":
-            self._logger.info("magnet scheme detected")
+            magnet = uri
+        else:
+            return RESTResponse({"error": {"handled": True, "message": "invalid uri"}}, status=HTTP_BAD_REQUEST)
 
+        if magnet:
             try:
-                infohash = TorrentDef(lt.parse_magnet_uri(uri)).infohash
+                infohash = TorrentDef(lt.parse_magnet_uri(magnet)).infohash
             except RuntimeError as e:
                 return RESTResponse(
                     {"error": {
@@ -284,14 +276,23 @@ class TorrentInfoEndpoint(RESTEndpoint):
                     }}, status=HTTP_BAD_REQUEST
                 )
             if not skip_check_metainfo:
-                lookup = await self.download_manager.get_metainfo(infohash, timeout=60, hops=i_hops, url=uri)
-                if lookup is not None:
-                    torrent_def = lookup["tdef"]
-        else:
-            return RESTResponse({"error": {
-                                    "handled": True,
-                                    "message": "invalid uri"
-                                }}, status=HTTP_BAD_REQUEST)
+                try:
+                    lookup = await self.download_manager.get_metainfo(
+                        infohash, timeout=60, hops=i_hops, url=magnet,
+                        disconnected=lambda: request.transport is None or request.transport.is_closing()
+                    )
+                except StrictAnonymityError as error:
+                    return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
+                except MetainfoTimeout as error:
+                    no_tunnel = i_hops > 0 and not error.peers and (
+                        not self.tunnel_community or not self.tunnel_community.count_circuits(hops=i_hops)
+                    )
+                    message = "No tunnel was ready when the metadata request timed out." if no_tunnel else str(error)
+                    return RESTResponse({"error": {"handled": True, "message": message, "peers": error.peers,
+                                                   "no_tunnel": no_tunnel}}, status=504)
+                if lookup is None:
+                    return RESTResponse({"error": {"handled": True, "message": "Metadata lookup stopped."}}, status=409)
+                torrent_def = lookup["tdef"]
 
         if skip_check_metainfo:
             return RESTResponse({"metainfo": "", "download_exists": False, "valid_certificate": True})
