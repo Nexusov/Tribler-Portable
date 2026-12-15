@@ -1,4 +1,4 @@
-"""Verify that the first browser request waits on the actual portable API socket."""
+"""Exercise portable startup and browser handoff on the loopback API."""
 import asyncio
 import socket
 import sys
@@ -10,8 +10,13 @@ from tempfile import TemporaryDirectory
 from unittest.mock import AsyncMock, Mock, patch
 from urllib.parse import urlsplit
 
+import entry
+from aiohttp import ClientSession
+
+from tribler.core.notifier import Notifier
+from tribler.core.restapi.events_endpoint import EventsEndpoint
 from tribler.core.restapi.rest_manager import RESTManager
-from tribler.tribler_config import TriblerConfigManager
+from tribler.tribler_config import VERSION_SUBDIR, TriblerConfigManager
 
 if find_spec("tribler.run"):
     from tribler import run
@@ -25,13 +30,16 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         (self.root / "Temp").mkdir()
-        self.config = TriblerConfigManager(self.root / "configuration.json")
+        state = self.root / "Data" / VERSION_SUBDIR
+        state.mkdir(parents=True)
+        self.config = TriblerConfigManager(state / "configuration.json")
         self.config.configuration = deepcopy(self.config.configuration)
         self.config.set("api/http_host", "127.0.0.2")
         self.config.set("api/http_port", 0)
         self.config.set("api/key", "test")
         self.config.set("state_dir", str(self.root / "Data"))
         self.args = {"server": False, "torrent": ""}
+        self.parse_args = run.parse_args
         self.enterContext(patch.object(run, "parse_args", return_value=self.args))
         self.enterContext(patch.object(run, "init_config", return_value=self.config))
         self.open = self.enterContext(patch.object(run, "open_webbrowser_tab"))
@@ -109,3 +117,157 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
                 target = urlsplit(self.open.call_args.args[0])
                 with socket.socket() as check:
                     check.bind((target.hostname, target.port))
+
+    async def start_inbox(self, torrent: str = "") -> None:
+        self.config.set("libtorrent/ask_download_settings", True)
+        self.args["torrent"] = torrent
+        self.events = self.manager.add_endpoint(EventsEndpoint(Notifier()))
+        self.session.events_endpoint = self.events
+        self.addCleanup(self.events.shutdown_event.set)
+        await run.main(self.root)
+        self.client = await self.enterAsyncContext(ClientSession(headers={"X-Api-Key": "test"}))
+        self.base = f"http://127.0.0.2:{self.manager.get_api_port()}/api/events"
+        self.browser = self.enterContext(patch.object(entry.webbrowser, "open_new_tab"))
+        self.enterContext(patch.dict(sys.modules, {"tribler.run": run}))
+
+    async def forward(self, torrent: str, *, server: bool = False) -> None:
+        argv = ["Tribler", "--server", torrent] if server else ["Tribler", torrent]
+        with patch.object(sys, "argv", argv), patch.object(run, "parse_args", self.parse_args):
+            await asyncio.to_thread(entry.forward, self.root, self.root / "Temp" / "ready")
+
+    async def post(self, action: str, **data) -> dict:
+        async with self.client.post(f"{self.base}/downloads/{action}", json=data) as response:
+            self.assertEqual(response.status, 200)
+            return await response.json()
+
+    async def test_cold_start_queues_magnet_and_file_before_tab_mounts(self) -> None:
+        magnet = "magnet:?xt=urn:btih:" + "a" * 40
+        await self.start_inbox(magnet)
+        self.open.assert_called_once()
+        self.session.download_manager.register_task.assert_not_called()
+        path = self.root / "test #1.TORRENT"
+        path.touch()
+        await self.forward(str(path))
+        self.browser.assert_not_called()
+        offer = await self.post("claim", last_active=1)
+        self.assertEqual([magnet, path.as_uri()], offer["uris"])
+        self.assertTrue((await self.post("ack", id=offer["id"]))["accepted"])
+        self.assertEqual({}, await self.post("claim", last_active=2))
+
+    async def test_without_tabs_one_browser_launch_per_burst(self) -> None:
+        await self.start_inbox()
+        self.assertEqual({}, await self.post("claim", last_active=0))
+        path = self.root / "file.torrent"
+        path.touch()
+        await self.forward(str(path))
+        await self.forward("magnet:?dn=second")
+        self.browser.assert_called_once()
+        offer = await self.post("claim", last_active=0)
+        self.assertEqual(offer["uris"], [path.as_uri(), "magnet:?dn=second"])
+        await self.post("ack", id=offer["id"])
+        await self.forward("magnet:?dn=third")
+        self.assertEqual(2, self.browser.call_count)
+
+    async def test_live_tab_gets_wakeup_and_acknowledges(self) -> None:
+        await self.start_inbox()
+        async with self.client.get(self.base) as stream:
+            await stream.content.readuntil(b"\n\n")
+            forward = asyncio.create_task(self.forward("magnet:?dn=private"))
+            signal = await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 3)
+            self.assertIn(b"event: download_pending", signal)
+            self.assertNotIn(b"private", signal)
+            offer = await self.post("claim", last_active=1)
+            self.assertEqual(["magnet:?dn=private"], offer["uris"])
+            await self.post("ack", id=offer["id"])
+            await forward
+            self.browser.assert_not_called()
+
+    async def test_only_most_recent_responder_wins(self) -> None:
+        await self.start_inbox("magnet:?dn=one")
+        old, recent, other = await asyncio.gather(
+            self.post("claim", last_active=1), self.post("claim", last_active=3), self.post("claim", last_active=2)
+        )
+        self.assertEqual((old, other), ({}, {}))
+        self.assertEqual(["magnet:?dn=one"], recent["uris"])
+        self.events.downloads.enqueue("magnet:?dn=two")
+        self.assertEqual({}, await self.post("claim", last_active=4))
+        self.assertTrue((await self.post("ack", id=recent["id"]))["accepted"])
+        self.assertFalse((await self.post("ack", id=recent["id"]))["accepted"])
+        focused, other = await asyncio.gather(
+            self.post("claim", last_active=1, focused=True), self.post("claim", last_active=3)
+        )
+        self.assertEqual({}, other)
+        self.assertEqual(["magnet:?dn=two"], focused["uris"])
+
+    async def test_frozen_tab_triggers_fallback_and_late_ack_is_ignored(self) -> None:
+        await self.start_inbox()
+        async with self.client.get(self.base) as stream:
+            await stream.content.readuntil(b"\n\n")
+            forward = asyncio.create_task(self.forward("magnet:?dn=one"))
+            await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 3)
+            lost = await self.post("claim", last_active=1)
+            await forward
+            self.browser.assert_called_once()
+            recovered = await self.post("claim", last_active=2)
+            self.assertFalse((await self.post("ack", id=lost["id"]))["accepted"])
+            self.assertEqual(recovered["uris"], lost["uris"])
+            self.assertTrue((await self.post("ack", id=recovered["id"]))["accepted"])
+
+    async def test_server_and_no_prompt_never_open_browser(self) -> None:
+        await self.start_inbox()
+        await self.forward("magnet:?dn=one", server=True)
+        self.assertEqual(["magnet:?dn=one"], (await self.post("claim", last_active=1))["uris"])
+        self.config.set("libtorrent/ask_download_settings", False)
+        self.config.write()
+        with patch.object(run, "start_download", new_callable=AsyncMock) as start:
+            await self.forward("magnet:?dn=two")
+            start.assert_awaited_once()
+            self.assertEqual("magnet:?dn=two", start.await_args.args[2])
+        self.browser.assert_not_called()
+
+    async def test_shortcut_already_opening_browser(self) -> None:
+        await self.start_inbox()
+        await self.forward("magnet:?dn=first")
+        self.open.assert_called_once()
+        self.browser.assert_not_called()
+        self.assertEqual(["magnet:?dn=first"], (await self.post("claim", last_active=0))["uris"])
+
+    async def test_server_request_does_not_reserve_a_browser_launch(self) -> None:
+        await self.start_inbox()
+        await self.post("claim", last_active=0)
+        await self.forward("magnet:?dn=first", server=True)
+        self.browser.assert_not_called()
+        await self.forward("magnet:?dn=second")
+        self.browser.assert_called_once()
+        offer = await self.post("claim", last_active=1)
+        self.assertEqual(["magnet:?dn=first", "magnet:?dn=second"], offer["uris"])
+
+    async def test_restart_does_not_replay_launch_argument(self) -> None:
+        self.args["torrent"] = "magnet:?dn=previous"
+        await run.main(self.root, restarting=True)
+        self.session.events_endpoint.downloads.enqueue.assert_not_called()
+        self.session.download_manager.register_task.assert_not_called()
+
+    async def test_cold_file_and_plain_shortcut(self) -> None:
+        path = self.root / "Тест #2.torrent"
+        path.touch()
+        await self.start_inbox(str(path))
+        self.open.assert_called_once()
+        offer = await self.post("claim", last_active=0)
+        self.assertEqual(offer["uris"], [path.as_uri()])
+        await self.post("ack", id=offer["id"])
+        with patch.object(sys, "argv", ["Tribler"]):
+            entry.forward(self.root, self.root / "Temp" / "ready")
+        self.browser.assert_called_once()
+        self.assertEqual({}, await self.post("claim", last_active=0))
+
+    async def test_stale_stream_cannot_swallow_a_file(self) -> None:
+        await self.start_inbox()
+        async with self.client.get(self.base) as stream:
+            await stream.content.readuntil(b"\n\n")
+            await self.post("claim", last_active=0)
+        path = self.root / "file.torrent"
+        path.touch()
+        await self.forward(str(path))
+        self.browser.assert_called_once()
+        self.assertEqual([path.as_uri()], (await self.post("claim", last_active=2))["uris"])

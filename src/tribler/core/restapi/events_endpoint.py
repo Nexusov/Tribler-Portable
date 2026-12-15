@@ -13,6 +13,7 @@ from aiohttp_apispec import docs
 from ipv8.REST.schema import schema
 
 from tribler.core.notifier import Notification, Notifier
+from tribler.core.restapi.download_inbox import DownloadInbox
 from tribler.core.restapi.rest_endpoint import RESTEndpoint, RESTResponse
 
 if TYPE_CHECKING:
@@ -65,8 +66,12 @@ class EventsEndpoint(RESTEndpoint):
 
         notifier.delegates.add(self.on_notification)
 
+        self.downloads = DownloadInbox(self)
         self.app.add_routes([web.get("", self.get_events),
-                             web.get("/info", self.get_info)])
+                             web.get("/info", self.get_info),
+                             web.post("/downloads", self.downloads.submit),
+                             web.post("/downloads/claim", self.downloads.claim),
+                             web.post("/downloads/ack", self.downloads.acknowledge)])
 
     @property
     def _shutdown(self) -> bool:

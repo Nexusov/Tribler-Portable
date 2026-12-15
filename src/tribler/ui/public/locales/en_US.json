@@ -189,6 +189,7 @@
     "GotoPrev": "Go to previous page",
     "GotoNext": "Go to next page",
     "GotoLast": "Go to last page",
+    "NewDownload": "New download",
     "DownloadTorrent": "Download torrent",
     "DownloadExists": "Note: this torrent already exists in your Downloads",
     "Download": "Download",

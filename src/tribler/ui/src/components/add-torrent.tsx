@@ -2,6 +2,7 @@ import {useEffect, useRef, useState} from "react";
 import {useNavigate} from "react-router-dom";
 import toast from "react-hot-toast";
 import {Button} from "./ui/button";
+import {isTabActive, requestDownloadFocus} from "./download-focus";
 import {PlusIcon, Cloud, File as FileIcon, Server} from "lucide-react";
 import {
     DropdownMenu,
@@ -34,38 +35,67 @@ export function AddTorrent() {
     const uriInputRef = useRef<HTMLInputElement | null>(null);
 
     const [urlDialogOpen, setUrlDialogOpen] = useState<boolean>(false);
-    const [uriInput, setUriInput] = useState("");
-
-    const [remoteTorrentDialogOpen, setRemoteTorrentDialogOpen] = useState<boolean>(false);
-
-    const [saveAsDialogOpen, setSaveAsDialogOpen] = useState<boolean>(false);
-    const [saveAsClosed, setSaveAsClosed] = useState<{callback: ((value: unknown) => void) | null}>({
-        callback: null,
-    });
-
-    const [createDialogOpen, setCreateDialogOpen] = useState<boolean>(false);
-
-    const [torrent, setTorrent] = useState<File | undefined>();
+    const [remoteTorrentDialogOpen, setRemoteTorrentDialogOpen] = useState(false);
+    const [createDialogOpen, setCreateDialogOpen] = useState(false);
+    const [queue, setQueue] = useState<(File | string)[]>([]);
+    const [dialogId, setDialogId] = useState(0);
+    const [arrival, setArrival] = useState(0);
+    const [current] = queue;
+    const busy = urlDialogOpen || remoteTorrentDialogOpen || createDialogOpen;
 
     useEffect(() => {
-        (async () => {
-            triblerService.addEventListener("ask_add_download", OnCoreAskDownload);
-        })();
+        let lastActive = isTabActive() ? Date.now() : 0;
+        const onFocus = () => {
+            lastActive = Date.now();
+        };
+
+        const receive = (uris: string[]) => {
+            if (!uris.length) {
+                return;
+            }
+
+            setQueue((pending) => [...pending, ...uris]);
+            setArrival((count) => count + 1);
+        };
+
+        const onLegacyDownload = (event: MessageEvent) => {
+            const {uri} = JSON.parse(event.data);
+
+            if (uri) {
+                receive([uri]);
+            }
+        };
+
+        const claim = async () => {
+            try {
+                receive(await triblerService.claimDownloads({last_active: lastActive, focused: isTabActive()}));
+            } catch {
+                // A failed offer remains in the core for redelivery or the next reconnect.
+            }
+        };
+
+        window.addEventListener("focus", onFocus);
+        triblerService.addEventListener("ask_add_download", onLegacyDownload);
+        triblerService.addEventListener("download_pending", claim);
+        triblerService.addEventListener("events_start", claim);
+
+        if (triblerService.isOnline()) {
+            claim();
+        }
+
         return () => {
-            (async () => {
-                triblerService.removeEventListener("ask_add_download", OnCoreAskDownload);
-            })();
+            window.removeEventListener("focus", onFocus);
+            triblerService.removeEventListener("ask_add_download", onLegacyDownload);
+            triblerService.removeEventListener("download_pending", claim);
+            triblerService.removeEventListener("events_start", claim);
         };
     }, []);
 
-    const OnCoreAskDownload = (event: MessageEvent) => {
-        const message = JSON.parse(event.data);
-        if (message.uri) {
-            setUriInput(message.uri);
-            setTorrent(undefined);
-            setSaveAsDialogOpen(true);
+    useEffect(() => {
+        if (arrival) {
+            return requestDownloadFocus(t("NewDownload"));
         }
-    };
+    }, [arrival, t]);
 
     return (
         <>
@@ -79,7 +109,6 @@ export function AddTorrent() {
                 <DropdownMenuContent align="end">
                     <DropdownMenuItem
                         onClick={() => {
-                            setUriInput("");
                             setUrlDialogOpen(true);
                         }}>
                         <Cloud className="mr-2 h-4 w-4" />
@@ -130,30 +159,22 @@ export function AddTorrent() {
                         <Button
                             variant="outline"
                             type="submit"
-                            onClick={() => {
-                                if (uriInputRef.current?.value) {
-                                    setUriInput(uriInputRef.current.value);
-                                    setTorrent(undefined);
-                                    setUrlDialogOpen(false);
-                                    (async () => {
-                                        if (uriInputRef.current !== null) {
-                                            const response = await triblerService.getMetainfo(
-                                                uriInputRef.current.value,
-                                                true
-                                            );
-                                            if (response === undefined) {
-                                                toast.error(
-                                                    `${t("ToastErrorDownloadStart")} ${t("ToastErrorGenNetworkErr")}`
-                                                );
-                                            } else if (isErrorDict(response)) {
-                                                toast.error(
-                                                    `${t("ToastErrorDownloadStart")} ${response.error.message}`
-                                                );
-                                            } else {
-                                                setSaveAsDialogOpen(true);
-                                            }
-                                        }
-                                    })();
+                            onClick={async () => {
+                                const uri = uriInputRef.current?.value;
+
+                                if (!uri) {
+                                    return;
+                                }
+
+                                setUrlDialogOpen(false);
+                                const response = await triblerService.getMetainfo(uri, true);
+
+                                if (response === undefined) {
+                                    toast.error(`${t("ToastErrorDownloadStart")} ${t("ToastErrorGenNetworkErr")}`);
+                                } else if (isErrorDict(response)) {
+                                    toast.error(`${t("ToastErrorDownloadStart")} ${response.error.message}`);
+                                } else {
+                                    setQueue((pending) => [...pending, uri]);
                                 }
                             }}>
                             {t("Add")}
@@ -173,24 +194,27 @@ export function AddTorrent() {
                 open={remoteTorrentDialogOpen}
                 onOpenChange={setRemoteTorrentDialogOpen}
                 onSelect={(path) => {
-                    setUriInput(`file:///${path.replace(/\\/g, "/")}`);
-                    setTorrent(undefined);
-                    setSaveAsDialogOpen(true);
+                    const uri = `file:///${path.replace(/\\/g, "/")}`;
+                    setQueue((pending) => [...pending, uri]);
                 }}
                 filterFn={(path) => path.dir || path.name.endsWith(".torrent")}
             />
 
-            <SaveAs
-                open={saveAsDialogOpen}
-                onOpenChange={(value) => {
-                    setSaveAsDialogOpen(value);
-                    if (!value && saveAsClosed.callback) {
-                        saveAsClosed.callback(undefined);
-                    }
-                }}
-                torrent={torrent}
-                uri={uriInput}
-            />
+            {current && !busy && (
+                <SaveAs
+                    key={dialogId}
+                    open
+                    onOpenChange={(open) => {
+                        if (!open) {
+                            setArrival(0);
+                            setQueue((pending) => pending.slice(1));
+                            setDialogId((id) => id + 1);
+                        }
+                    }}
+                    torrent={typeof current === "string" ? undefined : current}
+                    uri={typeof current === "string" ? current : undefined}
+                />
+            )}
 
             <CreateTorrent open={createDialogOpen} onOpenChange={setCreateDialogOpen} />
 
@@ -216,16 +240,7 @@ export function AddTorrent() {
                     }
 
                     if (settings.libtorrent.ask_download_settings || !settings.libtorrent.download_defaults.anonymity_enabled) {
-                        (async () => {
-                            for (let file of files) {
-                                // Open SaveAs dialog for 1 torrent at a time
-                                await new Promise(function (resolve, reject) {
-                                    setTorrent(file);
-                                    setSaveAsDialogOpen(true);
-                                    setSaveAsClosed({callback: resolve});
-                                });
-                            }
-                        })();
+                        setQueue((pending) => [...pending, ...files]);
                     } else {
                         for (let file of files) {
                             (async () => {

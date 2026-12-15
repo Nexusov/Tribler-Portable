@@ -207,7 +207,7 @@ def load_torrent_uri(parsed_args: Arguments) -> str | None:
     """
     torrent_uri = parsed_args.get("torrent")
     if torrent_uri and os.path.exists(torrent_uri):
-        if torrent_uri.endswith(".torrent"):
+        if torrent_uri.lower().endswith(".torrent"):
             torrent_uri = Path(torrent_uri).absolute().as_uri()
         if torrent_uri.endswith(".magnet"):
             torrent_uri = Path(torrent_uri).read_text()
@@ -308,7 +308,7 @@ def spawn_tray_icon(session: Session, config: TriblerConfigManager, *, open_ui: 
     return icon
 
 
-async def main(portable_root: Path | None = None) -> bool:
+async def main(portable_root: Path | None = None, *, restarting: bool = False) -> bool:
     """
     The main script entry point.
 
@@ -318,7 +318,7 @@ async def main(portable_root: Path | None = None) -> bool:
     try:
         parsed_args = parse_args()
         config = init_config(parsed_args, portable_root)
-        torrent_uri = load_torrent_uri(parsed_args)
+        torrent_uri = None if restarting else load_torrent_uri(parsed_args)
         headless = parsed_args["server"] or config.get("headless")
         prompt = bool(torrent_uri and config.get("libtorrent/ask_download_settings"))
         browser_only = portable_root is not None and sys.platform == "linux"
@@ -365,6 +365,11 @@ async def main(portable_root: Path | None = None) -> bool:
 
     if portable_root:
         server_url = f"http://{config.get('api/http_host')}:{session.rest_manager.get_api_port()}"
+        if open_ui and not session.events_endpoint.has_connection_to_gui():
+            session.events_endpoint.downloads.browser_opening()
+        if torrent_uri and prompt:
+            session.events_endpoint.downloads.enqueue(torrent_uri)
+            torrent_uri = None
         pending = portable_root / "Temp" / "starting"
         pending.write_text(str(session.rest_manager.get_api_port()), encoding="ascii")
         pending.replace(pending.with_name("ready"))

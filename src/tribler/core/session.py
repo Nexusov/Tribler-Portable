@@ -162,7 +162,7 @@ class Session:
         self.rest_manager.add_endpoint(FileEndpoint())
         self.rest_manager.add_endpoint(CreateTorrentEndpoint(self.download_manager))
         self.rest_manager.add_endpoint(DownloadsEndpoint(self.download_manager))
-        self.rest_manager.add_endpoint(EventsEndpoint(self.notifier))
+        self.events_endpoint = self.rest_manager.add_endpoint(EventsEndpoint(self.notifier))
         self.rest_manager.add_endpoint(IPv8RootEndpoint())
         self.rest_manager.add_endpoint(LibTorrentEndpoint(self.download_manager))
         self.rest_manager.add_endpoint(SettingsEndpoint(self.config, self.download_manager))

@@ -16,6 +16,17 @@ START_TIMEOUT = 60
 POLL_INTERVAL = 0.1
 
 
+async def forward_prompt(url: str, key: str, uri: str, *, can_open: bool) -> bool:
+    """Let the running core try existing tabs before asking the OS for a new one."""
+    from aiohttp import ClientSession
+
+    async with ClientSession() as client, client.post(
+        url + "/api/events/downloads", headers={"X-Api-Key": key}, json={"uri": uri, "can_open": can_open}
+    ) as response:
+        response.raise_for_status()
+        return (await response.json())["open_tab"]
+
+
 def forward(root: Path, ready: Path) -> None:
     """Open the existing session without importing the torrent engine for a plain launch."""
     deadline = time.monotonic() + START_TIMEOUT
@@ -43,11 +54,16 @@ def forward(root: Path, ready: Path) -> None:
 
     args = parse_args()
     uri = load_torrent_uri(args)
-    prompt = not uri or config.get("libtorrent/ask_download_settings")
-    if prompt and not args["server"] and not config.get("headless"):
-        webbrowser.open_new_tab(url + f"/ui/#/downloads/all?key={config.get('api/key')}")
-    if uri:
+    if uri and not config.get("libtorrent/ask_download_settings"):
         asyncio.run(asyncio.wait_for(start_download(config, url, uri), timeout=START_TIMEOUT))
+        return
+
+    open_tab = not args["server"] and not config.get("headless")
+    if uri:
+        prompt = forward_prompt(url, config.get("api/key"), uri, can_open=open_tab)
+        open_tab = asyncio.run(asyncio.wait_for(prompt, timeout=START_TIMEOUT)) and open_tab
+    if open_tab:
+        webbrowser.open_new_tab(url + f"/ui/#/downloads/all?key={config.get('api/key')}")
 
 
 def launch() -> None:
@@ -86,10 +102,12 @@ def launch() -> None:
         ready.unlink(missing_ok=True)
         from tribler.run import main
 
-        restart = True
-        while restart:
+        restart = False
+        while True:
             try:
-                restart = asyncio.run(main(root))
+                if not asyncio.run(main(root, restarting=restart)):
+                    return
+                restart = True
             finally:
                 ready.unlink(missing_ok=True)
 

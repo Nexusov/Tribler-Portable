@@ -158,6 +158,7 @@
     "GotoPrev": "이전 페이지로 이동",
     "GotoNext": "다음 페이지로 이동",
     "GotoLast": "마지막 페이지로 이동",
+    "NewDownload": "새 다운로드",
     "DownloadTorrent": "토렌트 내려받기",
     "DownloadExists": "참고 : 이 토렌트는 내려받기에 이미 존재합니다.",
     "Download": "내려받기",
