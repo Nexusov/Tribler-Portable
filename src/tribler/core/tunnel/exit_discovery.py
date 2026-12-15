@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections import deque
 from ipaddress import IPv4Address
 from random import choice, shuffle
 from typing import TYPE_CHECKING
@@ -25,6 +26,8 @@ RETRY_BURST = 15
 STEP_INTERVAL = 0.5
 PARALLEL_WALKS = 2
 RETRY_INTERVAL = 8
+BOOTSTRAP_INTERVAL = 12
+HINT_RETRY_INTERVAL = 30
 MAX_HISTORY_BYTES = 4096
 
 Address = tuple[str, int]
@@ -51,6 +54,8 @@ class ExitDiscovery:
         self.contacts: dict[Address, int] = {}
         self.deadline = time.monotonic() + SEARCH_SECONDS
         self.waiting = False
+        self.fresh: deque[Address] = deque(maxlen=CONTACT_LIMIT)
+        self.next_bootstrap = time.monotonic() + BOOTSTRAP_INTERVAL
         self.recent: dict[Address, float] = {}
         if path is not None:
             self._load(path)
@@ -111,9 +116,18 @@ class ExitDiscovery:
         self.contacts = {addr: seen for addr, seen in recent if now - seen < HISTORY_TTL}
         self._save()
 
+    def introduced(self, source: Address, address: Address) -> None:
+        """Prioritize the advertised WAN address while the introduction is fresh."""
+        if source in self.recent:
+            self.recent[source] = min(self.recent[source], time.monotonic() + RETRY_INTERVAL)
+        if self.waiting and public_address(*address) and address not in self.fresh:
+            self.fresh.append(address)
+
     def set_waiting(self, waiting: bool) -> None:
         if waiting and not self.waiting:
             self.deadline = time.monotonic() + SEARCH_SECONDS
+        if not waiting:
+            self.fresh.clear()
         self.waiting = waiting
 
     def _retry_contact(self, known: set[Address]) -> Address | None:
@@ -122,6 +136,18 @@ class ExitDiscovery:
         missing = [addr for addr, seen in self.contacts.items()
                    if addr not in known and addr not in self.recent and 0 <= now - seen < HISTORY_TTL]
         return choice(missing) if missing else None
+
+    def _walk_hint(self, address: Address, now: float) -> None:
+        """Leave more time between attempts on unverified addresses than on known relays."""
+        self.overlay.walk_to(address)
+        self.recent[address] = now + HINT_RETRY_INTERVAL
+
+    def _next_hint(self, available: set[Address]) -> Address | None:
+        while self.fresh:
+            address = self.fresh.pop()
+            if address in available:
+                return address
+        return choice(tuple(available)) if available else None
 
     def step(self) -> None:
         """Explore two independent sets of introductions, then fall back to the normal walk."""
@@ -141,8 +167,9 @@ class ExitDiscovery:
         shuffle(peers)
         available = set(self.overlay.get_walkable_addresses()).difference(self.recent)
         remaining = PARALLEL_WALKS
-        if retry:
-            # Try one independent introduction per retry burst, within the normal walk budget.
+        if retry or (self.waiting and now >= self.next_bootstrap):
+            # Reserve one of the existing slots instead of waiting for the first retry burst.
+            self.next_bootstrap = now + BOOTSTRAP_INTERVAL
             sources = [source for source in self.overlay.bootstrappers if source.initialized]
             if sources:
                 choice(sources).keep_alive(self.overlay)
@@ -152,13 +179,10 @@ class ExitDiscovery:
             available.intersection_update(self.overlay.network.get_walkable_addresses())
             available = {addr for addr in available if len(addr) == 2 and public_address(*addr)}
             hint = self._retry_contact({peer.address for peer in peers}) if retry else None
-            if hint is None and available:
-                # Spend one slot on a hint even if its introducing peer is gone.
-                hint = choice(tuple(available))
+            hint = hint or self._next_hint(available)
             if hint is not None:
-                self.overlay.walk_to(hint)
+                self._walk_hint(hint, now)
                 available.discard(hint)
-                self.recent[hint] = now + RETRY_INTERVAL
                 remaining -= 1
 
         for peer in peers:
@@ -167,12 +191,11 @@ class ExitDiscovery:
             suggestions = self.overlay.network.get_introductions_from(peer)
             target = next((addr for addr in reversed(suggestions) if addr in available), None)
             if target:
-                self.overlay.walk_to(target)
+                self._walk_hint(target, now)
                 available.remove(target)
             elif peer.address not in self.recent:
                 self.overlay.send_introduction_request(peer)
-                target = peer.address
+                self.recent[peer.address] = now + RETRY_INTERVAL
             else:
                 continue
-            self.recent[target] = now + RETRY_INTERVAL
             remaining -= 1

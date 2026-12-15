@@ -169,6 +169,7 @@ class DownloadManager(TaskManager):
         # Status of libtorrent session to indicate if it can safely close and no pending writes to disk exists.
         self.lt_session_shutdown_ready: dict[int, bool] = {}
         self.dht_ready_tasks: dict[int, Future] = {}
+        self._early_magnet_hops: set[int] = set()
         self.dht_readiness_timeout = config.get("libtorrent/dht_readiness_timeout")
         self._last_states_list: list[DownloadState] = []
         self.session_stats: dict[int, dict] = {}
@@ -867,8 +868,15 @@ class DownloadManager(TaskManager):
         # Otherwise, e.g. if added to the Session init sequence, this results in startup
         # time increasing by 10-20 seconds.
         # See https://github.com/Tribler/tribler/issues/5319
-        if hops in self.dht_ready_tasks:
-            await shield(self.dht_ready_tasks[hops])
+        ready = self.dht_ready_tasks.get(hops)
+        if ready and not ready.done():
+            # Allow one tracked magnet per anonymous session while DHT warms up.
+            lookup = self.metainfo_requests.get(infohash)
+            if (hops > 0 and hops not in self._early_magnet_hops and atp.trackers
+                    and lookup and lookup.download.tdef.atp is atp):
+                self._early_magnet_hops.add(hops)
+            else:
+                await shield(ready)
         # A dialog can close or switch routes while the DHT warms up.
         download = self.downloads.get(infohash)
         if download is None or download.tdef.atp is not atp:

@@ -18,6 +18,7 @@ class TestExitDiscovery(unittest.TestCase):
         self.path = Path(self.directory.name) / "exit-history.json"
         self.overlay = Mock()
         self.overlay.bootstrappers = []
+        self.overlay.get_walkable_addresses.return_value = []
         self.overlay.network.get_walkable_addresses.return_value = []
         self.overlay.get_candidates.return_value = []
         self.overlay.get_peers.return_value = []
@@ -91,6 +92,71 @@ class TestExitDiscovery(unittest.TestCase):
         self.overlay.get_peers.return_value = [self.exit]
         discovery.step()
         self.overlay.send_introduction_request.assert_called_once()
+
+    def test_no_candidates_asks_for_independent_introduction_early(self) -> None:
+        """A stalled search can reach a new neighborhood before the first timeout."""
+        bootstrap = Mock(initialized=True)
+        self.overlay.bootstrappers = [bootstrap]
+        self.overlay.get_peers.return_value = [self.relay, self.exit]
+        with patch("time.monotonic", return_value=0):
+            discovery = ExitDiscovery(self.overlay, None)
+            discovery.set_waiting(True)
+        with patch("time.monotonic", return_value=12):
+            discovery.step()
+            bootstrap.keep_alive.assert_called_once_with(self.overlay)
+            self.overlay.send_introduction_request.assert_called_once()
+            discovery.step()
+            bootstrap.keep_alive.assert_called_once()
+        discovery.set_waiting(False)
+        with patch("time.monotonic", return_value=24):
+            discovery.step()
+            bootstrap.keep_alive.assert_called_once()
+
+    def test_unanswered_hint_does_not_consume_relay_refresh_slots(self) -> None:
+        """A silent hint should not be retried on every relay refresh."""
+        self.overlay.get_walkable_addresses.return_value = [self.exit.address]
+        self.overlay.network.get_walkable_addresses.return_value = [self.exit.address]
+        self.overlay.get_peers.return_value = [self.relay]
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        with patch("time.monotonic", return_value=0):
+            discovery.step()
+        with patch("time.monotonic", return_value=10):
+            discovery.step()
+        self.overlay.walk_to.assert_called_once_with(self.exit.address)
+        self.assertEqual(2, self.overlay.send_introduction_request.call_count)
+        with patch("time.monotonic", return_value=31):
+            discovery.step()
+        self.assertEqual(2, self.overlay.walk_to.call_count)
+
+    def test_responsive_hint_returns_to_normal_refresh(self) -> None:
+        """A verified reply makes a new peer eligible for ordinary relay refreshes."""
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        self.overlay.get_walkable_addresses.return_value = [self.relay.address]
+        self.overlay.network.get_walkable_addresses.return_value = [self.relay.address]
+        with patch("time.monotonic", return_value=0):
+            discovery.step()
+            discovery.introduced(self.relay.address, self.exit.address)
+        self.overlay.get_walkable_addresses.return_value = []
+        self.overlay.get_peers.return_value = [self.relay]
+        with patch("time.monotonic", return_value=10):
+            discovery.step()
+        self.overlay.send_introduction_request.assert_called_once_with(self.relay)
+
+    def test_prefer_fresh_tunnel_introduction(self) -> None:
+        """Try new addresses while the peer's introduction is still fresh."""
+        old, fresh = self.relay.address, self.exit.address
+        self.overlay.get_walkable_addresses.return_value = [old, fresh]
+        self.overlay.network.get_walkable_addresses.return_value = [old, fresh]
+        discovery = ExitDiscovery(self.overlay, None)
+        discovery.set_waiting(True)
+        discovery.introduced(self.relay.address, fresh)
+        discovery.introduced(self.relay.address, ("10.0.0.1", 8090))
+        discovery.step()
+        self.overlay.walk_to.assert_called_once_with(fresh)
+        discovery.step()
+        self.assertEqual(old, self.overlay.walk_to.call_args.args[0])
 
     def test_retry_uses_one_bootstrap_slot_without_flooding(self) -> None:
         bootstrapper = Mock(initialized=True)

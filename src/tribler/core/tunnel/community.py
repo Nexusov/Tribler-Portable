@@ -379,6 +379,7 @@ class TriblerTunnelCommunity(TunnelCommunity, PeerObserver):
             self.network.discover_address(peer, addr, self.community_id, payload.intro_supports_new_style)
 
         super().introduction_response_callback(peer, dist, payload)
+        self.discovery.introduced(peer.address, payload.wan_introduction_address)
         self._publish_candidate(peer)
 
     def create_introduction_point(self, info_hash: bytes) -> None:

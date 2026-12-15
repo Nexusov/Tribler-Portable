@@ -143,6 +143,28 @@ class TestDownloadManager(TestBase):
         self.assertEqual(1, pending.pending)
         self.assertFalse(download.future_metainfo.done())
 
+    async def test_first_tracked_magnet_does_not_wait_for_anonymous_dht(self) -> None:
+        """One interactive lookup can use trackers while the rest wait for DHT."""
+        session = self.manager.ltsessions[1].result()
+        ready = Future()
+        self.manager.dht_ready_tasks[1] = ready
+        tasks = []
+        for letter in (b"a", b"b"):
+            infohash = letter * 20
+            atp = libtorrent.parse_magnet_uri("magnet:?xt=urn:btih:" + infohash.hex() + "&tr=http://example.org/ann")
+            download = Mock(tdef=TorrentDef(atp))
+            self.manager.downloads[infohash] = download
+            self.manager.metainfo_requests[infohash] = MetainfoLookup(download, 1)
+            tasks.append(asyncio.create_task(self.manager._async_add_torrent(session, 1, infohash, atp)))
+        await sleep(0)
+        try:
+            session.async_add_torrent.assert_called_once()
+            self.assertFalse(ready.done())
+        finally:
+            ready.set_result(None)
+            await asyncio.gather(*tasks)
+        self.assertEqual(2, session.async_add_torrent.call_count)
+
     async def test_closed_dialog_during_dht_startup(self) -> None:
         """A delayed add must not join the swarm after the last caller disconnects."""
         infohash = b"a" * 20
