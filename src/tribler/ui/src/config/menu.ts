@@ -93,7 +93,7 @@ export const sideMenu: NavItemWithChildren[] = [
                 to: "/settings/versions",
             },
             {
-                title: "User Interface",
+                title: "UserInterface",
                 to: "/settings/interface",
             },
             ...(portableVersion ? [{title: "About", to: "/settings/about"}] : []),

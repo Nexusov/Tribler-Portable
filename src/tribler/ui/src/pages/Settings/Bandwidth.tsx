@@ -202,7 +202,7 @@ export default function Bandwith() {
                         className="!visible group-[.renderadvanced]:hidden border border-s-0 border-e-0 border-t-0 border-b-default">
                         <div className="grid grid-cols-3 gap-2 items-center p-4">
                             <Label htmlFor="max_upload_rate" className="whitespace-nowrap pr-5">
-                                {t("UploadRate")}
+                                {t("UploadLimit")}
                             </Label>
                             <Input
                                 type="number"
@@ -225,7 +225,7 @@ export default function Bandwith() {
                             </Label>
 
                             <Label htmlFor="max_download_rate" className="whitespace-nowrap pr-5">
-                                {t("DownloadRate")}
+                                {t("DownloadLimit")}
                             </Label>
                             <Input
                                 type="number"

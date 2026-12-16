@@ -80,7 +80,7 @@ const peerColumns: ColumnDef<Peer>[] = [
     },
     {
         accessorKey: "completed",
-        header: getHeader("Completed"),
+        header: getHeader("Progress"),
         cell: ({row}) => {
             return <span>{(row.original.completed * 100).toFixed(0)}%</span>;
         },

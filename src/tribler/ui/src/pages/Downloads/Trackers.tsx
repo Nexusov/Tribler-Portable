@@ -47,7 +47,7 @@ export default function Trackers({download, style}: {download: Download; style?:
         },
         {
             accessorKey: "leeches",
-            header: getHeader("Leeches"),
+            header: getHeader("Leechers"),
             cell: (props) => ((props.row.original?.leeches ?? -1) >= 0 ? <>{props.row.original.leeches}</> : <></>),
         },
     ];
