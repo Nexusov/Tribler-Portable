@@ -55,16 +55,32 @@ jobs:
             ip link set lo up
             exec sudo -u "$SUDO_USER" bash build/portable/linux/test.sh "$1"
           ' -- "$(command -v python)"
-      - name: Prepare Fedora with Python for the test driver
+      - name: Prepare Debian and Fedora smoke test images
         run: |
-          docker build -t fedora-smoke - <<'EOF'
-          FROM fedora:latest
+          # Avoid Docker Hub authentication and rate limits on shared runners.
+          pull_image() {
+            for image in "$@"; do
+              if docker pull "$image" >&2; then
+                echo "$image"
+                return 0
+              fi
+            done
+            return 1
+          }
+
+          debian=$(pull_image public.ecr.aws/docker/library/python:3.12-slim-bookworm \
+                              mirror.gcr.io/library/python:3.12-slim-bookworm)
+          docker tag "$debian" debian-smoke
+
+          fedora=$(pull_image quay.io/fedora/fedora:latest registry.fedoraproject.org/fedora:latest)
+          docker build -t fedora-smoke - <<EOF
+          FROM $fedora
           RUN dnf -y install python3
           EOF
       - name: Test the same archive offline on Debian and Fedora
         run: |
-          for image in python:3.12-slim-bookworm fedora-smoke; do
-            docker run --rm --network none --user 1000:1000 --env HOME=/tmp \
+          for image in debian-smoke fedora-smoke; do
+            docker run --rm --pull=never --network none --user 1000:1000 --env HOME=/tmp \
               -v "$PWD/output:/packages:ro" -v "$PWD/build/portable/smoke.py:/smoke.py:ro" \
               "$image" sh -ec 'python3 -B /smoke.py /packages/*.tar.gz'
           done
