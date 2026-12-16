@@ -180,6 +180,56 @@ class TestDownloadManager(TestBase):
         await sleep(0)
         self.manager.ltsessions[0].result().async_add_torrent.assert_not_called()
 
+    async def test_start_magnet_during_lookup_cleanup(self) -> None:
+        """Closing the file dialog must not leave the user with a removed, hidden download."""
+        infohash = b"a" * 20
+        magnet = "magnet:?xt=urn:btih:" + infohash.hex()
+        config = self.create_mock_download_config()
+        config.set_hops(1)
+        self.manager.metadata_tmpdir = None
+
+        def disconnect() -> bool:
+            self.manager.metainfo_requests[infohash].download.handle = Mock()
+            return True
+
+        with self._patch_dlconfig(self.create_mock_download_config()), patch.object(Download, "checkpoint"):
+            lookup, download = await asyncio.gather(
+                self.manager.get_metainfo(infohash, hops=0, url=magnet, disconnected=disconnect),
+                self.manager.start_download_from_uri(magnet, config),
+            )
+        self.assertIsNone(lookup)
+        self.assertIs(download, self.manager.get_download(infohash))
+        self.assertFalse(download.hidden)
+        self.assertEqual(1, download.config.get_hops())
+        self.assertNotIn(infohash, self.manager.metainfo_requests)
+        await download.shutdown()
+
+    async def test_start_magnet_before_lookup_handle_alert(self) -> None:
+        """A temporary upload-only handle must not be reused for a real download."""
+        infohash = b"a" * 20
+        magnet = "magnet:?xt=urn:btih:" + infohash.hex()
+        config = self.create_mock_download_config()
+        config.set_hops(1)
+        self.manager.metadata_tmpdir = None
+        session = self.manager.ltsessions[1].result()
+        with self._patch_dlconfig(self.create_mock_download_config()), patch.object(Download, "checkpoint"):
+            await self.manager._acquire_metainfo(infohash, 1, magnet, False)
+            params = self.manager.metainfo_requests[infohash].download.tdef.atp
+            handle = Mock(info_hashes=Mock(return_value=params.info_hashes), flags=Mock(return_value=0))
+            session.get_torrents.return_value = [handle]
+            session.find_torrent.return_value = handle
+            session.remove_torrent.side_effect = lambda *_: session.get_torrents.return_value.clear()
+            download = await self.manager.start_download_from_uri(magnet, config)
+        session.remove_torrent.assert_called_once_with(handle)
+        self.assertIsNot(handle, download.handle)
+        self.assertIs(download, self.manager.get_download(infohash))
+        handle.is_valid.return_value = False
+        stale = type("add_torrent_alert", (), {"handle": handle, "params": params, "category": Mock(),
+                                                "error": Mock(value=Mock(return_value=0))})
+        self.manager.process_alert(stale(), hops=1)
+        self.assertFalse(download.future_added.done())
+        await download.shutdown()
+
     async def test_get_metainfo_valid_metadata(self) -> None:
         """
         Testing if the metainfo is retrieved when the handle has valid metadata immediately.

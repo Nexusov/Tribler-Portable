@@ -495,7 +495,7 @@ class DownloadsEndpoint(RESTEndpoint):
             else:  # guaranteed to have uri
                 download = await self.download_manager.start_download_from_uri(cast("str", uri), config=download_config)
             self._post_handle_events(download)
-            if params.get("only_metadata", "false") != "false":
+            if params.get("only_metadata") in (True, "true"):
                 download.stop_after_metainfo()
         except StrictAnonymityError as error:
             return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)

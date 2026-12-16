@@ -395,6 +395,18 @@ class TestDownloadsEndpoint(TestBase):
         self.assertEqual(Path(""), download.config.get_dest_dir())
         self.assertEqual(None, download.config.get_selected_files())
 
+    async def test_magnet_only_metadata(self) -> None:
+        """Only an explicit request to stop after metadata may pause the download."""
+        download = self.create_mock_download()
+        self.download_manager.start_download_from_uri = AsyncMock(return_value=download)
+        for option, should_stop in ((False, False), (True, True), ("false", False), ("true", True)):
+            with self.subTest(option=option), patch.object(download, "stop_after_metainfo") as stop:
+                request = MockRequest("/api/downloads", "PUT", {"uri": "magnet:?xt=urn:btih:" + "01" * 20,
+                                                                "only_metadata": option})
+                response = await self.endpoint.add_download(request)
+                self.assertEqual(200, response.status)
+                self.assertEqual(should_stop, stop.called)
+
     async def test_add_download_custom_parameters(self) -> None:
         """
         Test if the custom parameters are set when adding a download.

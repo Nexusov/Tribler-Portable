@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import {lookupMagnet} from "../src/dialogs/magnet.ts";
+import {lookupMagnet, magnetPhase} from "../src/dialogs/magnet.ts";
 
 const timeout = {errorCode: 504, error: {handled: true, message: "Timed out"}};
 
@@ -51,4 +51,14 @@ test("invalid links and connection errors are not retried automatically", async 
         assert.equal(await lookup(1), error);
         assert.deepEqual(calls, [1]);
     }
+});
+
+test("magnet status distinguishes exit discovery, building and peers on the selected route", () => {
+    const tunnels = {tunnel_exits: 0, tunnel_ready_hops: [2]};
+    assert.equal(magnetPhase({hops: 0}), "FindingPeers");
+    assert.equal(magnetPhase({hops: 1}), "WaitingForExit");
+    assert.equal(magnetPhase({hops: 1, tunnels}), "FindingExits");
+    assert.equal(magnetPhase({hops: 2, tunnels}), "FindingPeers");
+    assert.equal(magnetPhase({hops: 3, tunnels: {...tunnels, tunnel_exits: 4}}), "BuildingTunnel");
+    assert.equal(magnetPhase({hops: 3, tunnels: {tunnel_exits: 4}}), "WaitingForExit");
 });

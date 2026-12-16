@@ -1,4 +1,4 @@
-import {Suspense, useState} from "react";
+import {memo, Suspense, useState} from "react";
 import {NavLink, Outlet, useLocation, useNavigate} from "react-router-dom";
 import {Header} from "./Header";
 import {Accordion} from "@radix-ui/react-accordion";
@@ -12,11 +12,26 @@ import {HamburgerMenuIcon} from "@radix-ui/react-icons";
 import {AddTorrent} from "../add-torrent";
 import {useTranslation} from "react-i18next";
 import {Footer} from "./Footer";
+import {TunnelContext} from "@/contexts/TunnelContext";
+import type {TunnelStats} from "@/models/statistics.model";
 import {portableVersion} from "@/config/app";
 import type {PortableUpdateStatus} from "@/models/portable-update.types";
 import {PortableUpdate} from "./PortableUpdate";
 
 export function SideLayout() {
+    const [tunnels, setTunnels] = useState<TunnelStats>();
+
+    return (
+        <div className="min-w-0 flex-grow flex flex-col">
+            <TunnelContext value={tunnels}>
+                <SideContent />
+            </TunnelContext>
+            <Footer onTunnelChange={setTunnels} />
+        </div>
+    );
+}
+
+const SideContent = memo(function SideContent() {
     const {t} = useTranslation();
     const location = useLocation();
     const navigate = useNavigate();
@@ -35,11 +50,10 @@ export function SideLayout() {
         );
     });
     const [showNav, setShowNav] = useState(false);
-    const [exitCount, setExitCount] = useState<number>();
     const [update, setUpdate] = useState<PortableUpdateStatus>({state: "checking", version: null});
 
     return (
-        <div className="min-w-0 flex-grow flex flex-col">
+        <>
             <Header updating={update.state === "restarting"} />
             <div className="flex-grow container px-0 flex flex-col md:flex-row md:space-x-4 lg:space-x-4 md:pl-6">
                 <div>
@@ -163,12 +177,11 @@ export function SideLayout() {
                 <div className="min-w-0 flex-grow flex flex-col">
                     <div className="min-w-0 flex-grow flex">
                         <Suspense fallback={<progress aria-label="Loading" />}>
-                            <Outlet context={exitCount} />
+                            <Outlet />
                         </Suspense>
                     </div>
                 </div>
             </div>
-            <Footer onExitCountChange={setExitCount} />
-        </div>
+        </>
     );
-}
+});

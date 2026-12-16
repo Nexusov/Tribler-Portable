@@ -491,6 +491,12 @@ class DownloadManager(TaskManager):
         """
         alert_type = alert.__class__.__name__
 
+        if alert_type == "add_torrent_alert":
+            added = cast("lt.add_torrent_alert", alert)
+            # A late success for a retired lookup must not resolve the replacement's handle.
+            if not added.handle.is_valid() and not added.error.value():
+                return
+
         # Periodically, libtorrent will send us a state_update_alert, which contains the torrent status of
         # all torrents changed since the last time we received this alert.
         if alert_type == "state_update_alert":
@@ -581,8 +587,7 @@ class DownloadManager(TaskManager):
             if health_check:
                 return None
             # A user changing routes supersedes the old temporary lookup.
-            self.metainfo_requests.pop(infohash)
-            await self.remove_download(pending.download, remove_content=True, remove_checkpoint=False)
+            await self._discard_metainfo(infohash)
 
         if infohash in self.downloads:
             return self.downloads[infohash]
@@ -610,8 +615,24 @@ class DownloadManager(TaskManager):
                 return
             pending.pending -= 1
             if not pending.pending:
-                self.metainfo_requests.pop(infohash)
-                await self.remove_download(download, remove_content=True, remove_checkpoint=False)
+                await self._discard_metainfo(infohash)
+
+    async def _discard_metainfo(self, infohash: bytes) -> None:
+        """Retire the temporary handle without touching the real download's checkpoint."""
+        download = self.metainfo_requests.pop(infohash).download
+        if download.handle is None and self.downloads.get(infohash) is download:
+            # libtorrent may already have the handle before the next add_torrent_alert poll.
+            # Unregister first so a delayed DHT task cannot submit it during shutdown.
+            self.downloads.pop(infohash)
+            session = await self.get_session(download.config.get_hops())
+            info_hash = lt.sha1_hash(infohash) if len(infohash) == 20 else lt.sha256_hash(infohash)
+            handle = session.find_torrent(info_hash)
+            if handle.is_valid():
+                session.remove_torrent(handle)
+            await download.shutdown()
+            return
+
+        await self.remove_download(download, remove_content=True, remove_checkpoint=False)
 
     @staticmethod
     async def _wait_for_metadata(download: Download, timeout: float, disconnected: Callable[[], bool] | None) -> bool:
@@ -744,7 +765,10 @@ class DownloadManager(TaskManager):
                 tdef.atp.trackers = magnet_trackers
                 tdef.atp.peers = magnet_peers
                 tdef.atp.url_seeds = magnet_seeds
-            return await self.start_download(tdef=tdef, config=config)
+
+            # A closing dialog can still have a hidden download registered during lookup cleanup.
+            async with self._metainfo_lock:
+                return await self.start_download(tdef=tdef, config=config)
         if scheme == "file":
             logger.info("File scheme detected")
             return await self.start_download(torrent_file=url_to_path(uri), config=config)
@@ -843,9 +867,7 @@ class DownloadManager(TaskManager):
 
         if infohash in self.metainfo_requests and self.metainfo_requests[infohash].download != download:
             logger.info("Cancelling metainfo request(s) for infohash:%s", hexlify(infohash))
-            # Leave the checkpoint. Any checkpoint that exists will belong to the download we are currently starting.
-            await self.remove_download(self.metainfo_requests.pop(infohash).download,
-                                       remove_content=True, remove_checkpoint=False)
+            await self._discard_metainfo(infohash)
             self.downloads[infohash] = download
 
         known = {best_info_hash(h.info_hashes(), h.info_hash()): h for h in ltsession.get_torrents()}

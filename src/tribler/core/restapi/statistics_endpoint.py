@@ -73,6 +73,7 @@ class TriblerStatsDict(TypedDict):
     peers: NotRequired[int]
     tunnel_peers: NotRequired[int]
     tunnel_exits: NotRequired[int]
+    tunnel_ready_hops: NotRequired[list[int]]
     db_size: NotRequired[int]
     num_torrents: NotRequired[int]
     endpoint_version: NotRequired[str | None]
@@ -111,6 +112,7 @@ class StatisticsEndpoint(RESTEndpoint):
                         "database_size": Integer,
                         "tunnel_peers": Integer,
                         "tunnel_exits": Integer,
+                        "tunnel_ready_hops": [Integer],
                         "torrent_queue_stats": [
                             schema(TorrentQueueStats={
                                 "failed": Integer,
@@ -163,6 +165,9 @@ class StatisticsEndpoint(RESTEndpoint):
         if self.tunnel_community and self.tunnel_community.engine:
             stats_dict["tunnel_peers"] = len(self.tunnel_community.get_peers())
             stats_dict["tunnel_exits"] = len(self.tunnel_community.get_candidates(PEER_FLAG_EXIT_BT))
+            stats_dict["tunnel_ready_hops"] = [
+                hops for hops in (1, 2, 3) if self.tunnel_community.count_circuits(hops=hops)
+            ]
             stats_dict["socks5_sessions"] = cast(
                 "list[Socks5StatsDict]",
                 self.tunnel_community.engine.get_socks5_statistics()

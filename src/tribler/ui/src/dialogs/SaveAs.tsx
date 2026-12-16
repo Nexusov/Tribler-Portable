@@ -1,5 +1,6 @@
 import SimpleTable, {getHeader} from "@/components/ui/simple-table";
-import {useEffect, useMemo, useRef, useState} from "react";
+import {useContext, useEffect, useMemo, useRef, useState} from "react";
+import {TunnelContext} from "@/contexts/TunnelContext";
 import toast from "react-hot-toast";
 import {triblerService} from "@/services/tribler.service";
 import {isErrorDict} from "@/services/reporting";
@@ -32,7 +33,7 @@ import {ChevronDown, ChevronRight, AlertTriangle} from "lucide-react";
 import {FileTreeItem} from "@/models/file.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
 import {Icons} from "@/components/icons";
-import {lookupMagnet, MAX_MAGNET_ATTEMPTS} from "./magnet";
+import {lookupMagnet, magnetPhase, MAX_MAGNET_ATTEMPTS} from "./magnet";
 import type {DialogDownloadConfig, SpacePlan} from "./types";
 
 const SPACE_EDIT_DELAY_MS = 200;
@@ -125,7 +126,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     const dialogSignal = useRef<AbortSignal | undefined>(undefined);
     const lookupController = useRef<AbortController | undefined>(undefined);
     const [attempt, setAttempt] = useState(1);
-    const [directLookupRequested, setDirectLookupRequested] = useState(false);
+    const tunnels = useContext(TunnelContext);
     const [starting, setStarting] = useState(false);
     const [spaceWarning, setSpaceWarning] = useState("");
     const downloadButton = useRef<HTMLButtonElement>(null);
@@ -216,7 +217,6 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             setWarning(undefined);
             setSpaceWarning("");
             setStarting(false);
-            setDirectLookupRequested(false);
             setError(undefined);
             setExists(false);
             setFiles([]);
@@ -252,9 +252,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                 return;
             }
 
-            if (!isMagnet || initial.anon_hops) {
-                await loadMetadata(initial.anon_hops);
-            }
+            await loadMetadata(initial.anon_hops);
         }
         reload();
 
@@ -306,6 +304,11 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             return;
         }
 
+        if (!response.files.length) {
+            setError(t("ToastErrorGetMetainfo"));
+            return;
+        }
+
         const selected = isMagnet ? new URLSearchParams(uri).get("so") : null;
         const tree = filesToTree(
             response.files.sort((a, b) => (a.name > b.name ? 1 : -1)),
@@ -322,7 +325,12 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     }
 
     function changeHops(hops: number) {
-        if (hops === params.anon_hops || starting || !settings) {
+        if (
+            hops === params.anon_hops ||
+            starting ||
+            !settings ||
+            (hops === 0 && triblerService.strictAnonymityActive)
+        ) {
             return;
         }
 
@@ -332,23 +340,18 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             return;
         }
 
-        setDirectLookupRequested(false);
-
-        if (hops === 0) {
-            // Wait for an explicit lookup before contacting peers directly.
-            lookupController.current?.abort();
-            setError(undefined);
-            return;
-        }
-
         void loadMetadata(hops);
     }
 
     async function confirmDownload() {
         const signal = dialogSignal.current;
 
-        if (starting || !settings || !signal || signal.aborted || params.completed_dir === undefined) {
+        if (disabled || !signal || signal.aborted) {
             return;
+        }
+
+        if (canStartWithoutMetadata) {
+            lookupController.current?.abort();
         }
 
         setStarting(true);
@@ -395,13 +398,24 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     }
 
     const missingCompletionFolder = params.completed_dir === undefined;
-    const canStartWithoutMetadata = !!error && isMagnet && !!settings;
+    const canStartWithoutMetadata = isMagnet && !!settings && files.length === 0;
     const isDirect = !!settings && params.anon_hops === 0;
-    const needsDirectLookup = isDirect && isMagnet && files.length === 0 && !directLookupRequested;
+    const waitingForFiles = !error && files.length === 0;
+    const disabled = exists || !settings || starting || missingCompletionFolder || (!files.length && !isMagnet);
+    const showBackgroundHint = canStartWithoutMetadata && !disabled;
+    const startDescription =
+        [
+            isDirect && "direct-download-warning",
+            showBackgroundHint && "magnet-background",
+            exists && "duplicate-torrent",
+        ]
+            .filter(Boolean)
+            .join(" ") || undefined;
     const method = t(params.anon_hops !== 0 ? "anonymously" : "directly");
+
     return (
         <Dialog {...props}>
-            <DialogContent className="max-h-[95dvh] max-w-5xl overflow-y-auto">
+            <DialogContent className="max-h-[95dvh] max-w-5xl grid-cols-1 overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>{t("DownloadTorrent")}</DialogTitle>
                     <DialogDescription className="break-all text-xs max-w-4xl line-clamp-2">
@@ -446,17 +460,30 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                                 expandable={true}
                                 style={{maxHeight: 200}}
                             />
-                            {exists && <span className="text-center text-tribler text-sm">{t("DownloadExists")}</span>}
+                            {exists && (
+                                <span id="duplicate-torrent" className="text-center text-tribler text-sm" role="status">
+                                    {t("DownloadExists")}
+                                </span>
+                            )}
                         </>
                     )}
 
-                    {!needsDirectLookup && error === undefined && files.length === 0 && (
-                        <div className="flex justify-center p-5" role="status">
-                            {settings &&
-                                (isMagnet
-                                    ? t("MagnetSearching", {method, attempt, total: MAX_MAGNET_ATTEMPTS})
-                                    : t("LoadingTorrent", {method}))}
-                            <Icons.spinner aria-hidden="true" className="h-6 w-6 mx-3" />
+                    {waitingForFiles && !starting && (
+                        <div className="flex items-center justify-center gap-2 pt-3 text-center text-sm" role="status">
+                            <Icons.spinner aria-hidden="true" className="size-4 shrink-0 motion-reduce:animate-none" />
+                            {!settings ? (
+                                t("LoadingSettings")
+                            ) : isMagnet ? (
+                                <span>
+                                    {t(magnetPhase({hops: params.anon_hops, tunnels}))}
+                                    <span className="text-muted-foreground">
+                                        {" · "}
+                                        {t("MagnetAttempt", {attempt, total: MAX_MAGNET_ATTEMPTS})}
+                                    </span>
+                                </span>
+                            ) : (
+                                t("LoadingTorrent", {method})
+                            )}
                         </div>
                     )}
                     {error !== undefined && (
@@ -476,7 +503,13 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                         </div>
                     )}
 
-                    <div className="flex items-center space-x-2 mt-5">
+                    {showBackgroundHint && (
+                        <p id="magnet-background" className="text-center text-sm text-muted-foreground">
+                            {t(error ? "MagnetContinue" : "MagnetBackground")}
+                        </p>
+                    )}
+
+                    <div className="flex items-center space-x-2 mt-2">
                         <Checkbox
                             checked={params.auto_managed || false}
                             id="auto_managed"
@@ -529,19 +562,6 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                             className="col-start-2 row-start-2 text-sm text-red-700 empty:hidden dark:text-red-400 sm:col-end-4">
                             {isDirect && t("DirectDownloadWarning")}
                         </p>
-                        {needsDirectLookup && (
-                            <Button
-                                type="button"
-                                variant="outline"
-                                className="col-start-2 mt-1 justify-self-start"
-                                aria-describedby="direct-download-warning"
-                                onClick={() => {
-                                    setDirectLookupRequested(true);
-                                    void loadMetadata(0);
-                                }}>
-                                {t("DirectMagnetLookup")}
-                            </Button>
-                        )}
                     </div>
                     <div className="flex items-center space-x-2">
                         <Checkbox
@@ -556,22 +576,25 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                             {t("SeedAnon")}
                         </label>
                     </div>
-                    <div className="flex items-center space-x-2">
-                        <Checkbox
-                            checked={params.only_metadata}
-                            hidden={!canStartWithoutMetadata}
-                            onCheckedChange={(value) => setParams({...params, only_metadata: !!value})}
-                            id="only_metadata"
-                        />
-                        <label
-                            htmlFor="only_metadata"
-                            hidden={!canStartWithoutMetadata}
-                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                            {t("StopAfterMetadata")}
-                        </label>
-                    </div>
+                    {canStartWithoutMetadata && (
+                        <div className="flex items-center space-x-2">
+                            <Checkbox
+                                checked={!!params.only_metadata}
+                                onCheckedChange={(value) => setParams({...params, only_metadata: !!value})}
+                                id="only_metadata"
+                            />
+                            <label htmlFor="only_metadata" className="text-sm font-medium leading-none">
+                                {t("StopAfterMetadata")}
+                            </label>
+                        </div>
+                    )}
                 </div>
-                <DialogFooter>
+                <DialogFooter className="gap-y-2">
+                    {starting && !spaceWarning && (
+                        <span className="self-center text-sm text-muted-foreground" role="status">
+                            {t("CheckingSpace")}
+                        </span>
+                    )}
                     {warning && (
                         <div className="flex flex-row text-muted-foreground space-x-2">
                             <AlertTriangle className="self-center" />
@@ -581,16 +604,11 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                     <Button
                         variant="outline"
                         type="submit"
+                        className="h-auto min-h-9 whitespace-normal"
                         ref={downloadButton}
-                        aria-describedby={isDirect ? "direct-download-warning" : undefined}
+                        aria-describedby={startDescription}
                         onClick={confirmDownload}
-                        disabled={
-                            exists ||
-                            !settings ||
-                            starting ||
-                            missingCompletionFolder ||
-                            (!files.length && !canStartWithoutMetadata)
-                        }>
+                        disabled={disabled}>
                         {canStartWithoutMetadata ? t("StartMagnet", "Start magnet without metadata") : t("Download")}
                     </Button>
                     <DialogClose asChild>
@@ -605,6 +623,10 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                         if (!open) {
                             setSpaceWarning("");
                             setStarting(false);
+
+                            if (canStartWithoutMetadata && !error) {
+                                void loadMetadata(params.anon_hops);
+                            }
                         }
                     }}>
                     <DialogContent

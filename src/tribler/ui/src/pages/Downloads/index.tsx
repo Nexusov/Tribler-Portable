@@ -11,9 +11,11 @@ import {ColumnDef} from "@tanstack/react-table";
 import {Card, CardHeader} from "@/components/ui/card";
 import {Input} from "@/components/ui/input";
 import {ResizableHandle, ResizablePanel, ResizablePanelGroup} from "@/components/ui/resizable";
-import {useCallback, useEffect, useRef, useState} from "react";
+import {useCallback, useContext, useEffect, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
-import {useLocation, useOutletContext} from "react-router-dom";
+import {useLocation} from "react-router-dom";
+import {TunnelContext} from "@/contexts/TunnelContext";
+import {tunnelPhase} from "@/dialogs/magnet";
 import {useInterval} from "@/hooks/useInterval";
 import {usePrevious} from "@/hooks/usePrevious";
 import {useResizeObserver} from "@/hooks/useResizeObserver";
@@ -23,22 +25,23 @@ import {XIcon} from "lucide-react";
 import {EasyTooltip} from "@/components/ui/tooltip";
 
 export const filterAll = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
-export const filterDownloading = [StatusCode.DOWNLOADING, StatusCode.EXIT_NODES];
+export const filterDownloading = [StatusCode.DOWNLOADING, StatusCode.EXIT_NODES, StatusCode.METADATA];
 export const filterCompleted = [StatusCode.SEEDING];
 export const filterActive = [0, 1, 2, 3, 4, 7, 8, 9, 10];
 export const filterInactive = [5, 6, 11];
 export const filterCompletedOrInactive = [4, 5, 6];
 export const filterInactiveUnqueued = [5, 6];
 
-function TunnelStatus() {
+function LookupStatus({download}: {download: Download}) {
     const {t} = useTranslation();
-    const exits = useOutletContext<number | undefined>();
+    const exits = useContext(TunnelContext)?.tunnel_exits;
 
-    if (exits === undefined) {
-        return t("WaitingForExit", "Waiting for tunnel");
+    if (download.status_code === StatusCode.METADATA) {
+        const connected = download.num_connected_seeds + download.num_connected_peers;
+        return t(connected > 0 ? "LoadingMetadata" : "FindingPeers");
     }
 
-    return exits > 0 ? t("BuildingTunnel", "Building tunnel") : t("FindingExits", "Finding exits");
+    return t(tunnelPhase(exits));
 }
 
 const downloadColumns: ColumnDef<Download>[] = [
@@ -123,8 +126,12 @@ const downloadColumns: ColumnDef<Download>[] = [
 
             const {status_code, status, progress} = row.original;
             const failed = status_code === StatusCode.STOPPED_ON_ERROR;
-            const label =
-                status_code === StatusCode.EXIT_NODES ? <TunnelStatus /> : capitalize(status.replaceAll("_", " "));
+            const lookingUp = status_code === StatusCode.EXIT_NODES || status_code === StatusCode.METADATA;
+            const label = lookingUp ? (
+                <LookupStatus download={row.original} />
+            ) : (
+                capitalize(status.replaceAll("_", " "))
+            );
 
             return (
                 <div className="grid">
@@ -139,7 +146,8 @@ const downloadColumns: ColumnDef<Download>[] = [
                             "Error"
                         ) : (
                             <>
-                                {label} {Math.floor(progress * 100)}%
+                                {label}
+                                {!lookingUp && ` ${Math.floor(progress * 100)}%`}
                             </>
                         )}
                     </div>

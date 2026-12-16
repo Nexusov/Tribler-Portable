@@ -4,6 +4,7 @@ export interface TriblerStatistics {
     peers: number;
     tunnel_peers?: number;
     tunnel_exits?: number;
+    tunnel_ready_hops?: number[];
     db_size: number;
     num_torrents: number;
     libtorrent?: {
@@ -17,3 +18,5 @@ export interface TriblerStatistics {
     };
     endpoint_version?: string;
 }
+
+export type TunnelStats = Pick<TriblerStatistics, "tunnel_exits" | "tunnel_ready_hops">;

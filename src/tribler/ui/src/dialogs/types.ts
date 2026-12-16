@@ -1,8 +1,11 @@
 import type {Download} from "@/models/download.model";
+import type {TunnelStats} from "@/models/statistics.model";
 import type {DownloadConfig} from "@/models/downloadconfig.model";
 import type {TriblerService} from "@/services/tribler.service";
 
 export type DialogDownloadConfig = DownloadConfig & {anon_hops: number};
+
+export type MagnetRoute = {hops: number; tunnels?: TunnelStats};
 
 export type MagnetLookup = {
     hops: number;

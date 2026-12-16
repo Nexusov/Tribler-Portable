@@ -45,12 +45,14 @@ class TestStatisticsEndpoint(TestBase):
         tunnels.engine.get_socks5_statistics.return_value = []
         tunnels.get_peers.return_value = [Mock(), Mock()]
 
+        tunnels.count_circuits.side_effect = lambda hops: 2 if hops == 2 else 0
         for exits in ([], [Mock()]):
             tunnels.get_candidates.return_value = exits
             body = await response_to_json(endpoint.get_tribler_stats(MockRequest("/api/statistics/tribler")))
             stats = body["tribler_statistics"]
             self.assertEqual(2, stats["tunnel_peers"])
             self.assertEqual(len(exits), stats["tunnel_exits"])
+            self.assertEqual([2], stats["tunnel_ready_hops"])
             tunnels.get_candidates.assert_called_with(PEER_FLAG_EXIT_BT)
 
     async def test_get_tribler_stats_no_mds(self) -> None:

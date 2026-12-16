@@ -9,7 +9,7 @@ import {AxiosResponse} from "axios";
 import {useEffect, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {EasyTooltip} from "../ui/tooltip";
-import {TriblerStatistics} from "@/models/statistics.model";
+import type {TriblerStatistics, TunnelStats} from "@/models/statistics.model";
 
 export const AnonStatus = {
     // (color: string, translationKey: string)
@@ -31,7 +31,7 @@ function getAnonymityStatus({tunnel_peers, tunnel_exits}: TriblerStatistics) {
     return tunnel_peers ? AnonStatus.OnlyRelays : AnonStatus.NoPeers;
 }
 
-export function Footer({onExitCountChange}: {onExitCountChange: (count?: number) => void}) {
+export function Footer({onTunnelChange}: {onTunnelChange: (stats?: TunnelStats) => void}) {
     const {t} = useTranslation();
 
     const [statistics, setStatistics] = useState<TriblerStatistics>({peers: 0, db_size: 0, num_torrents: 0});
@@ -49,8 +49,8 @@ export function Footer({onExitCountChange}: {onExitCountChange: (count?: number)
             const response = await triblerService.getTriblerStatistics();
 
             if (!response || isErrorDict(response)) {
-                onExitCountChange();
-                setStatistics(({tunnel_exits, tunnel_peers, ...previous}) => previous);
+                onTunnelChange();
+                setStatistics(({tunnel_exits, tunnel_peers, tunnel_ready_hops, ...previous}) => previous);
                 return;
             }
 
@@ -58,7 +58,7 @@ export function Footer({onExitCountChange}: {onExitCountChange: (count?: number)
             const elapsed = lastSample.current ? (now - lastSample.current) / 1000 : 0;
             lastSample.current = now;
             setStatistics(response);
-            onExitCountChange(response.tunnel_exits);
+            onTunnelChange(response);
             setSpeeds({
                 up: elapsed ? Math.max(0, (response.libtorrent?.total_sent_bytes ?? 0) - prevUp) / elapsed : 0,
                 down: elapsed ? Math.max(0, (response.libtorrent?.total_recv_bytes ?? 0) - prevDown) / elapsed : 0,
