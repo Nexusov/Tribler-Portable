@@ -1,5 +1,11 @@
 # Tribler Portable
 
+## [1.2.1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.1)
+
+* Show the IP warning below the anonymity checkbox. Wait for an explicit request before fetching a magnet file list directly
+* Try to select the browser tab that received a magnet link or torrent file on Windows and Linux
+* Fix download actions, transfer labels and missing translations across all seven languages
+
 ## [1.2.0](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.0)
 
 * Move one or more downloads now or after completion. Change or cancel a scheduled move from the context menu
