@@ -200,7 +200,7 @@
     "Download": "डाउनलोड ",
     "Cancel": "निरस्त ",
     "LoadingTorrent": "टॉरेंट फ़ाइलें लोड हो रही हैं  {{method}}...",
-    "DirectDownloadWarning": "सीधे डाउनलोड करने पर पीयर और ट्रैकर आपका IP पता देख सकते हैं।",
+    "DirectDownloadWarning": "सीधे डाउनलोड करने पर पीयर और ट्रैकर आपका IP पता देख सकते हैं",
     "DirectMagnetLookup": "फ़ाइलों की सूची सीधे प्राप्त करें",
     "MagnetSearching": "{{method}} पीयर खोज रहे हैं… प्रयास {{attempt}}/{{total}}।",
     "MagnetNoTunnel": "खोज के अंत में कोई टनल तैयार नहीं थी। थोड़ा इंतज़ार करके फिर से कोशिश करें।",

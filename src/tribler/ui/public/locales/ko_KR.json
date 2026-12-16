@@ -200,7 +200,7 @@
     "Download": "내려받기",
     "Cancel": "취소",
     "LoadingTorrent": "토렌트 파일 {{method}}을(를) 불러오는 중...",
-    "DirectDownloadWarning": "직접 다운로드하면 피어와 트래커가 내 IP 주소를 볼 수 있습니다.",
+    "DirectDownloadWarning": "직접 다운로드하면 피어와 트래커가 내 IP 주소를 볼 수 있습니다",
     "DirectMagnetLookup": "파일 목록 직접 가져오기",
     "MagnetSearching": "{{method}} 피어 검색 중… {{total}}회 중 {{attempt}}번째 시도입니다.",
     "MagnetNoTunnel": "검색 종료 시 준비된 터널이 없었습니다. 잠시 후 다시 시도하세요.",

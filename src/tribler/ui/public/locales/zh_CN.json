@@ -200,7 +200,7 @@
     "Download": "下载",
     "Cancel": "取消",
     "LoadingTorrent": "正在载入种子文件 {{method}}……",
-    "DirectDownloadWarning": "直接下载时，其他节点和 Tracker 可以看到你的 IP 地址。",
+    "DirectDownloadWarning": "直接下载时，其他节点和 Tracker 可以看到你的 IP 地址",
     "DirectMagnetLookup": "直接获取文件列表",
     "MagnetSearching": "正在{{method}}搜索节点… 第 {{attempt}} 次尝试，共 {{total}} 次。",
     "MagnetNoTunnel": "搜索结束时没有可用的隧道。请稍后重试。",

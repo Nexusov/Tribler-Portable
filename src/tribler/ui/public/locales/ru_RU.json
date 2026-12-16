@@ -231,7 +231,7 @@
     "Download": "Входящий",
     "Cancel": "Отмена",
     "LoadingTorrent": "Загружаем список файлов торрента {{method}}...",
-    "DirectDownloadWarning": "При прямой загрузке пиры и трекеры видят ваш IP-адрес.",
+    "DirectDownloadWarning": "При прямой загрузке пиры и трекеры видят ваш IP-адрес",
     "DirectMagnetLookup": "Получить список файлов напрямую",
     "MagnetSearching": "Ищем пиров {{method}}… Попытка {{attempt}} из {{total}}.",
     "MagnetNoTunnel": "К концу поиска не было готового туннеля. Подождите немного и повторите попытку.",
