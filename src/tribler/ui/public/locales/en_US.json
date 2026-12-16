@@ -231,7 +231,7 @@
     "Download": "Download",
     "Cancel": "Cancel",
     "LoadingTorrent": "Loading torrent files {{method}}...",
-    "ConfirmDirectMagnet": "A direct lookup exposes your IP address to peers and trackers. Continue?",
+    "DirectDownloadWarning": "Peers and trackers can see your IP address when you download directly.",
     "DirectMagnetLookup": "Get file list directly",
     "MagnetSearching": "Searching for peers {{method}}… Attempt {{attempt}} of {{total}}.",
     "MagnetNoTunnel": "No tunnel was ready when the search ended. Wait a moment and retry.",

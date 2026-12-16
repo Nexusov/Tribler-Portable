@@ -200,7 +200,7 @@
     "Download": "Download",
     "Cancel": "Cancelar",
     "LoadingTorrent": "Carregando arquivos torrent {{method}}...",
-    "ConfirmDirectMagnet": "Uma consulta direta revela seu endereço IP aos pares e rastreadores. Continuar?",
+    "DirectDownloadWarning": "Ao baixar diretamente, os pares e rastreadores podem ver seu endereço IP.",
     "DirectMagnetLookup": "Obter lista de arquivos diretamente",
     "MagnetSearching": "Procurando pares {{method}}… Tentativa {{attempt}} de {{total}}.",
     "MagnetNoTunnel": "Nenhum túnel estava pronto ao fim da busca. Aguarde um momento e tente novamente.",

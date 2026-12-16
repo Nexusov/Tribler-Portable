@@ -125,7 +125,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     const dialogSignal = useRef<AbortSignal | undefined>(undefined);
     const lookupController = useRef<AbortController | undefined>(undefined);
     const [attempt, setAttempt] = useState(1);
-    const [directConfirmed, setDirectConfirmed] = useState(false);
+    const [directLookupRequested, setDirectLookupRequested] = useState(false);
     const [starting, setStarting] = useState(false);
     const [spaceWarning, setSpaceWarning] = useState("");
     const downloadButton = useRef<HTMLButtonElement>(null);
@@ -216,7 +216,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             setWarning(undefined);
             setSpaceWarning("");
             setStarting(false);
-            setDirectConfirmed(false);
+            setDirectLookupRequested(false);
             setError(undefined);
             setExists(false);
             setFiles([]);
@@ -326,32 +326,28 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             return;
         }
 
-        const restart = isMagnet && files.length === 0;
+        setParams((prev) => ({...prev, anon_hops: hops, safe_seeding: hops > 0 || prev.safe_seeding}));
 
-        if (restart && hops === 0 && !window.confirm(t("ConfirmDirectMagnet"))) {
+        if (!isMagnet || files.length > 0) {
             return;
         }
 
-        setDirectConfirmed(restart && hops === 0);
-        setParams((prev) => ({...prev, anon_hops: hops, safe_seeding: hops > 0 || prev.safe_seeding}));
+        setDirectLookupRequested(false);
 
-        if (restart) {
-            void loadMetadata(hops);
+        if (hops === 0) {
+            // Wait for an explicit lookup before contacting peers directly.
+            lookupController.current?.abort();
+            setError(undefined);
+            return;
         }
+
+        void loadMetadata(hops);
     }
 
     async function confirmDownload() {
         const signal = dialogSignal.current;
 
         if (starting || !settings || !signal || signal.aborted || params.completed_dir === undefined) {
-            return;
-        }
-
-        if (
-            params.anon_hops === 0 &&
-            !directConfirmed &&
-            !window.confirm(t("ConfirmDirect", "Direct transfers expose your IP address to peers. Continue?"))
-        ) {
             return;
         }
 
@@ -400,7 +396,8 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
 
     const missingCompletionFolder = params.completed_dir === undefined;
     const canStartWithoutMetadata = !!error && isMagnet && !!settings;
-    const needsConsent = isMagnet && !!settings && params.anon_hops === 0 && !directConfirmed;
+    const isDirect = !!settings && params.anon_hops === 0;
+    const needsDirectLookup = isDirect && isMagnet && files.length === 0 && !directLookupRequested;
     const method = t(params.anon_hops !== 0 ? "anonymously" : "directly");
     return (
         <Dialog {...props}>
@@ -453,21 +450,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                         </>
                     )}
 
-                    {needsConsent && files.length === 0 && (
-                        <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
-                            {t("ConfirmDirectMagnet")}
-                            <Button
-                                type="button"
-                                variant="outline"
-                                onClick={() => {
-                                    setDirectConfirmed(true);
-                                    void loadMetadata(0);
-                                }}>
-                                {t("DirectMagnetLookup")}
-                            </Button>
-                        </div>
-                    )}
-                    {!needsConsent && error === undefined && files.length === 0 && (
+                    {!needsDirectLookup && error === undefined && files.length === 0 && (
                         <div className="flex justify-center p-5" role="status">
                             {settings &&
                                 (isMagnet
@@ -505,7 +488,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                             {t("AutoManageEnable")}
                         </label>
                     </div>
-                    <div className="flex items-center space-x-2">
+                    <div className="grid grid-cols-[auto_1fr] items-center gap-x-2 gap-y-1 sm:grid-cols-[auto_1fr_auto]">
                         <Checkbox
                             checked={params.anon_hops !== 0}
                             disabled={!settings || starting || triblerService.strictAnonymityActive}
@@ -513,16 +496,16 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                                 changeHops(value ? settings?.libtorrent.download_defaults.number_hops || 1 : 0)
                             }
                             id="download_anonymous"
+                            aria-describedby={isDirect ? "direct-download-warning" : undefined}
                         />
                         <label
                             htmlFor="download_anonymous"
                             className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
                             {t("DownloadAnon")}
                         </label>
-                        <div className="grow" />
-                        <div className="relative items-enter mb-3">
+                        <div className="relative col-start-2 my-3 sm:col-start-3 sm:row-start-1 sm:my-0">
                             <Slider
-                                className="w-64"
+                                className="w-full sm:w-64"
                                 value={[params.anon_hops]}
                                 min={triblerService.strictAnonymityActive ? 1 : 0}
                                 max={3}
@@ -540,6 +523,25 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                                         : t("ThreeHops")}
                             </label>
                         </div>
+                        <p
+                            id="direct-download-warning"
+                            role="status"
+                            className="col-start-2 row-start-2 text-sm text-red-700 empty:hidden dark:text-red-400 sm:col-end-4">
+                            {isDirect && t("DirectDownloadWarning")}
+                        </p>
+                        {needsDirectLookup && (
+                            <Button
+                                type="button"
+                                variant="outline"
+                                className="col-start-2 mt-1 justify-self-start"
+                                aria-describedby="direct-download-warning"
+                                onClick={() => {
+                                    setDirectLookupRequested(true);
+                                    void loadMetadata(0);
+                                }}>
+                                {t("DirectMagnetLookup")}
+                            </Button>
+                        )}
                     </div>
                     <div className="flex items-center space-x-2">
                         <Checkbox
@@ -580,6 +582,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                         variant="outline"
                         type="submit"
                         ref={downloadButton}
+                        aria-describedby={isDirect ? "direct-download-warning" : undefined}
                         onClick={confirmDownload}
                         disabled={
                             exists ||
