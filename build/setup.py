@@ -58,8 +58,8 @@ setup(
     version=str(version),
     description=("Tribler" if platform.system() == "Windows"  # This is what you see in Task Manager
                  else "Privacy enhanced BitTorrent client with P2P content discovery"),
-    long_description=Path("README.rst").read_text(encoding="utf-8"),
-    long_description_content_type="text/x-rst",
+    long_description=Path("README.md").read_text(encoding="utf-8"),
+    long_description_content_type="text/markdown",
     author="Tribler Team",
     author_email="info@tribler.org",
     url="https://github.com/Tribler/tribler",

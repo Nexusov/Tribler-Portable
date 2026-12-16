@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import os
 import shutil
 from pathlib import Path
@@ -12,7 +13,14 @@ from ipv8.REST.schema import schema
 from ipv8_rust_tunnels import PEER_FLAG_EXIT_BT, NotOpenError
 from marshmallow.fields import Integer, String
 
-from tribler.core.restapi.rest_endpoint import HTTP_NOT_FOUND, MAX_REQUEST_SIZE, RESTEndpoint, RESTResponse
+from tribler.core.libtorrent.storage_space import reservations, space_plan
+from tribler.core.restapi.rest_endpoint import (
+    HTTP_BAD_REQUEST,
+    HTTP_NOT_FOUND,
+    MAX_REQUEST_SIZE,
+    RESTEndpoint,
+    RESTResponse,
+)
 
 if TYPE_CHECKING:
 
@@ -90,6 +98,7 @@ class StatisticsEndpoint(RESTEndpoint):
 
         self.app.add_routes([web.get("/tribler", self.get_tribler_stats),
                              web.get("/ipv8", self.get_ipv8_stats),
+                             web.put("/space-plan", self.get_space_plan),
                              web.put("/dirspace", self.get_dirspace_stats)])
 
     @docs(
@@ -233,3 +242,23 @@ class StatisticsEndpoint(RESTEndpoint):
                 path_parts = path_parts[:-1]
         return RESTResponse({"error": {"handled": True, "message": "No stats for directory!"}},
                             status=HTTP_NOT_FOUND)
+
+    @docs(tags=["General"], summary="Estimate disk space after pending downloads and transfers.")
+    @json_schema(schema(SpacePlanRequest={"directory": String, "completed_dir": String}))
+    async def get_space_plan(self, request: web.Request) -> RESTResponse:
+        """Snapshot downloads on the event loop and probe potentially slow devices off it."""
+        if not self.session:
+            return RESTResponse({"error": {"handled": True, "message": "Session was not initialized!"}},
+                                status=HTTP_NOT_FOUND)
+        params = await request.json()
+        if not isinstance(params, dict):
+            return RESTResponse({"error": {"handled": True, "message": "Invalid request"}}, status=HTTP_BAD_REQUEST)
+        source = params.get("directory", "")
+        target = params.get("completed_dir", "")
+        if not isinstance(source, str) or not isinstance(target, str):
+            return RESTResponse({"error": {"handled": True, "message": "Invalid directory"}}, status=HTTP_BAD_REQUEST)
+        if not source:
+            source = self.session.config.get("libtorrent/download_defaults/saveas")
+        pending = reservations(self.session.download_manager.get_downloads())
+        plan = await asyncio.to_thread(space_plan, Path(source), Path(target) if target else None, pending)
+        return RESTResponse(plan)

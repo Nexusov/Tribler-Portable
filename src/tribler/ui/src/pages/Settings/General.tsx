@@ -2,7 +2,7 @@ import {PathInput} from "@/components/path-input";
 import {Checkbox} from "@/components/ui/checkbox";
 import {Label} from "@/components/ui/label";
 import {AutoManageSettings} from "@/models/settings.model";
-import {useState} from "react";
+import {CompletionFolder} from "@/components/completion-folder";
 import {useTranslation} from "react-i18next";
 import {useSettings} from "./useSettings";
 import {Input} from "@/components/ui/input";
@@ -49,8 +49,6 @@ const autoManageOptions = [
 export default function General() {
     const {t} = useTranslation();
     const {settings, setSettings, editSettings, flush} = useSettings();
-    const [choosingTarget, setChoosingTarget] = useState(false);
-    const moveCompleted = choosingTarget || !!settings?.libtorrent.download_defaults.completed_dir;
 
     return (
         <div onBlur={flush} className="p-5 w-full">
@@ -149,55 +147,7 @@ export default function General() {
                     }}
                 />
             </div>
-            <div className="flex items-center">
-                <div className="w-64 flex items-center">
-                    <Checkbox
-                        checked={moveCompleted}
-                        id="move_completed"
-                        onCheckedChange={(value) => {
-                            setChoosingTarget(value === true);
-
-                            if (settings && !value) {
-                                setSettings({
-                                    ...settings,
-                                    libtorrent: {
-                                        ...settings.libtorrent,
-                                        download_defaults: {
-                                            ...settings.libtorrent.download_defaults,
-                                            completed_dir: "",
-                                        },
-                                    },
-                                });
-                            }
-                        }}
-                    />
-                    <label
-                        htmlFor="move_completed"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 whitespace-nowrap pl-2">
-                        {t("MoveAfterCompletion")}
-                    </label>
-                </div>
-                <PathInput
-                    disabled={!moveCompleted}
-                    path={settings?.libtorrent?.download_defaults?.completed_dir}
-                    onPathChange={(path) => {
-                        setChoosingTarget(!path);
-
-                        if (settings) {
-                            editSettings({
-                                ...settings,
-                                libtorrent: {
-                                    ...settings.libtorrent,
-                                    download_defaults: {
-                                        ...settings.libtorrent.download_defaults,
-                                        completed_dir: path,
-                                    },
-                                },
-                            });
-                        }
-                    }}
-                />
-            </div>
+            {settings && <CompletionFolder defaults={settings.libtorrent.download_defaults} />}
 
             <div className="flex items-center space-x-2 py-2">
                 <Checkbox

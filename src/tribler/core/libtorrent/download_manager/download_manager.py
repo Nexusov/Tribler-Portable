@@ -163,6 +163,7 @@ class DownloadManager(TaskManager):
         self.default_alert_mask = lt.alert.category_t.error_notification | lt.alert.category_t.status_notification | \
                                   lt.alert.category_t.storage_notification | lt.alert.category_t.performance_warning | \
                                   lt.alert.category_t.tracker_notification | lt.alert.category_t.debug_notification
+        self.completion_move_lock = asyncio.Lock()
         self.state_cb_count = 0
         self.queued_write_bytes = -1
 
@@ -271,6 +272,11 @@ class DownloadManager(TaskManager):
 
         if self.downloads:
             logger.info("Stopping downloads...")
+
+            moves = [move for job in self.downloads.values() if (move := job.settle_completion_move())]
+            if moves:
+                self.notify_shutdown_state("Waiting for completed files to move...")
+                await asyncio.wait(moves, timeout=timeout)
 
             self.notify_shutdown_state("Checkpointing Downloads...")
             await gather(*[download.stop() for download in self.downloads.values()], return_exceptions=True)
@@ -507,6 +513,10 @@ class DownloadManager(TaskManager):
                 download.update_lt_status(cast("lt.state_changed_alert", alert).handle.status())
             elif alert_type == "storage_moved_alert":
                 download.error = None
+                if download.completion_move_status == "moving":
+                    download.finish_completion_move(Path(cast("lt.storage_moved_alert", alert).storage_path()))
+            elif alert_type == "storage_moved_failed_alert" and download.completion_move_status == "moving":
+                download.fail_completion_move(cast("lt.storage_moved_failed_alert", alert))
             elif alert_type == "storage_moved_failed_alert":
                 if download.handle and not os.access(download.handle.status().save_path, os.R_OK):
                     download.tdef.atp.save_path = str(download.config.get_dest_dir())
@@ -992,6 +1002,9 @@ class DownloadManager(TaskManager):
         """
         Remove a download and optionally also remove the downloaded file(s) and checkpoint.
         """
+        move = download.settle_completion_move()
+        if move:
+            await shield(move)
         infohash = download.get_def().infohash
         handle = download.handle
 
@@ -1120,6 +1133,8 @@ class DownloadManager(TaskManager):
                 # Re-add the download with anonymity enabled
                 hops = self.config.get("libtorrent/download_defaults/number_hops")
                 await self.update_hops(download, hops)
+            elif ds.lt_status and ds.lt_status.is_finished and not ds.lt_status.moving_storage:
+                download.schedule_completion_move()
 
             # Check the peers of this download every five seconds and add them to the payout manager when
             # this peer runs a Tribler instance
@@ -1227,6 +1242,8 @@ class DownloadManager(TaskManager):
         """
         try:
             config = DownloadConfig.from_defaults(self.config)
+            # Old checkpoints omitted the key when no transfer was requested.
+            config.set_completed_dir("")
             config.read(str(filename), config)
             self._check_download_hops(config.get_hops())
             self.blocked_checkpoints.discard(Path(filename).stem.lower())

@@ -387,7 +387,7 @@ class TestDownloadManager(TestBase):
         """
         Test if no checkpoint can be loaded from a file with no metainfo.
         """
-        with self._patch_dlconfig(self.create_mock_download_config().config):
+        with self._patch_dlconfig(self.create_mock_download_config()):
             value = await self.manager.load_checkpoint(self.MOCK_CONF_PATH)
 
         self.assertFalse(value)
@@ -524,7 +524,7 @@ class TestDownloadManager(TestBase):
         Test if no checkpoint can be loaded if a specified file is not found.
         """
         err = OSError(f'Config file not found: "{self.MOCK_CONF_PATH}".')
-        with self._patch_dlconfig(self.create_mock_download_config().config, err):
+        with self._patch_dlconfig(self.create_mock_download_config(), err):
             value = await self.manager.load_checkpoint(self.MOCK_CONF_PATH)
 
         self.assertFalse(value)

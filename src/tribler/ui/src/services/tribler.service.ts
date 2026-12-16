@@ -1,3 +1,4 @@
+import type {CompletionDefaults} from "@/components/types";
 import type {DownloadOffer, TabActivity} from "@/models/download-inbox.types";
 import {DownloadList} from "@/models/download.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
@@ -8,7 +9,8 @@ import {GuiSettings, Settings} from "@/models/settings.model";
 import {Torrent} from "@/models/torrent.model";
 import axios, {AxiosError, AxiosInstance, AxiosRequestConfig, AxiosResponse, InternalAxiosRequestConfig} from "axios";
 import {ErrorDict, formatAxiosError, handleHTTPError} from "./reporting";
-import {DirspaceStatistics, TriblerStatistics} from "@/models/statistics.model";
+import type {ScheduleMove, SpacePlan, SpaceRequest} from "@/dialogs/types";
+import {TriblerStatistics} from "@/models/statistics.model";
 import {Health} from "@/models/health.model";
 import type {PortableUpdateStatus, TorStatus} from "@/models/portable-update.types";
 
@@ -214,11 +216,23 @@ export class TriblerService {
     async moveDownload(
         infohash: string,
         dest_dir: string,
-        completed_dir: string
+        completed_dir?: string
     ): Promise<undefined | ErrorDict | boolean> {
         try {
             return (await this.http.patch(`/downloads/${infohash}`, {state: "move_storage", dest_dir, completed_dir}))
                 .data.modified;
+        } catch (error) {
+            return formatAxiosError(error as Error | AxiosError);
+        }
+    }
+
+    async scheduleMove({infohash, path}: ScheduleMove): Promise<undefined | ErrorDict | boolean> {
+        try {
+            const response = await this.http.patch(`/downloads/${infohash}`, {
+                state: "move_after_download",
+                completed_dir: path,
+            });
+            return response.data.modified;
         } catch (error) {
             return formatAxiosError(error as Error | AxiosError);
         }
@@ -340,11 +354,18 @@ export class TriblerService {
         }
     }
 
-    async getDirspaceStatistics(someFolder: string): Promise<undefined | ErrorDict | DirspaceStatistics> {
+    async getSpacePlan({directory, completed_dir, signal}: SpaceRequest): Promise<SpacePlan | null> {
+        const diskTimeoutMs = 5000;
+
         try {
-            return (await this.http.put("/statistics/dirspace", {directory: someFolder})).data.statistics;
-        } catch (error) {
-            return formatAxiosError(error as Error | AxiosError);
+            const response = await this.http.put<SpacePlan>(
+                "/statistics/space-plan",
+                {directory, completed_dir},
+                {signal, timeout: diskTimeoutMs}
+            );
+            return response.data;
+        } catch {
+            return null;
         }
     }
 
@@ -467,8 +488,28 @@ export class TriblerService {
 
     // Settings
 
+    private completionSave = Promise.resolve();
+    readonly completionChanges = new EventTarget();
+
+    saveCompletion(defaults: CompletionDefaults): Promise<void> {
+        const save = this.completionSave.then(async () => {
+            const response = await this.http.post<{modified: boolean}>("/settings", {
+                libtorrent: {download_defaults: defaults},
+            });
+
+            if (!response.data.modified) {
+                throw new Error("Could not save completion folder");
+            }
+
+            this.completionChanges.dispatchEvent(new CustomEvent("saved", {detail: defaults}));
+        });
+        this.completionSave = save.catch(() => {});
+        return save;
+    }
+
     async getSettings(): Promise<undefined | ErrorDict | Settings> {
         try {
+            await this.completionSave;
             const {settings, strict_anonymity_active} = (await this.http.get("/settings")).data;
             this.strictAnonymityActive = strict_anonymity_active === true;
             this.guiSettings = {...settings?.ui, ...this.guiSettings};

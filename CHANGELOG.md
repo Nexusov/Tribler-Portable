@@ -1,5 +1,13 @@
 # Tribler Portable
 
+## [1.2.0](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.0)
+
+* Move one or more downloads now or after completion. Change or cancel a scheduled move from the context menu
+* Remember a folder independently of automatic moves. Show the download dialog by default for new profiles
+* Account for other downloads and pending moves when checking disk space
+* Show move destinations, errors, retry times and the last successful move in Downloads
+* Retry failed scheduled moves every 30 seconds and update the file location only after a successful move
+
 ## [1.1.6](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.1.6)
 
 * Send magnet links and torrent files to the most recently active responsive tab. Queue requests and mark the tab when the browser blocks focus

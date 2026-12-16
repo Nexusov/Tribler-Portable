@@ -1,7 +1,7 @@
 import type {Settings} from "@/models/settings.model";
 import type {AutosaveOptions} from "./types";
 
-const EDIT_DELAY_MS = 400;
+export const EDIT_DELAY_MS = 400;
 
 function isSection(value: unknown): value is Record<string, unknown> {
     return typeof value === "object" && value !== null && !Array.isArray(value);

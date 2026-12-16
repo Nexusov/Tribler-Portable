@@ -1,5 +1,7 @@
 import {ActionButtons, ActionMenu} from "./Actions";
 import DownloadDetails from "./Details";
+import {MoveCell} from "./MoveCell";
+import {isCompletedTransfer, moveState} from "./move";
 import SimpleTable, {getHeader} from "@/components/ui/simple-table";
 import {Download, StatusCode} from "@/models/download.model";
 import {capitalize, formatBytes, formatDateTime, formatTimeRelative} from "@/lib/utils";
@@ -22,7 +24,7 @@ import {EasyTooltip} from "@/components/ui/tooltip";
 
 export const filterAll = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
 export const filterDownloading = [StatusCode.DOWNLOADING, StatusCode.EXIT_NODES];
-export const filterCompleted = [4];
+export const filterCompleted = [StatusCode.SEEDING];
 export const filterActive = [0, 1, 2, 3, 4, 7, 8, 9, 10];
 export const filterInactive = [5, 6, 11];
 export const filterCompletedOrInactive = [4, 5, 6];
@@ -73,7 +75,7 @@ const downloadColumns: ColumnDef<Download>[] = [
         minSize: 0,
         header: getHeader("Name", true, true, true),
         cell: ({row}) => {
-            return <span className="break-all line-clamp-1">{row.original.name}</span>;
+            return <span className="min-w-32 break-all line-clamp-1">{row.original.name}</span>;
         },
     },
     {
@@ -113,6 +115,12 @@ const downloadColumns: ColumnDef<Download>[] = [
         accessorKey: "progress",
         header: getHeader("Status"),
         cell: ({row}) => {
+            const state = moveState(row.original);
+
+            if (state) {
+                return <MoveCell download={row.original} state={state} />;
+            }
+
             const {status_code, status, progress} = row.original;
             const failed = status_code === StatusCode.STOPPED_ON_ERROR;
             const label =
@@ -337,22 +345,17 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
             setBlocked(checkpoints.strict_anonymity && checkpoints.all_loaded ? checkpoints.blocked : null);
             setDownloads(
                 response.downloads.filter((download: Download) => {
-                    return statusFilter.includes(download.status_code);
+                    const showTransfers = statusFilter === filterCompleted || statusFilter === filterCompletedOrInactive;
+                    return statusFilter.includes(download.status_code) || (showTransfers && isCompletedTransfer(download));
                 })
             );
         }
     }
 
     useEffect(() => {
-        (async () => {
-            triblerService.addEventListener("torrent_status_changed", OnEvent);
-        })();
-        return () => {
-            (async () => {
-                triblerService.removeEventListener("torrent_status_changed", OnEvent);
-            })();
-        };
-    }, []);
+        triblerService.addEventListener("torrent_status_changed", OnEvent);
+        return () => triblerService.removeEventListener("torrent_status_changed", OnEvent);
+    }, [statusFilter]);
 
     const OnEvent = (event: MessageEvent) => {
         if (document.hidden) {
@@ -361,7 +364,7 @@ export default function Downloads({statusFilter}: {statusFilter: number[]}) {
 
         const message = JSON.parse(event.data);
         const infohashes = selectedDownloadsRef.current.map((download) => download.infohash);
-        if (infohashes.includes(message.infohash)) {
+        if (message.status === "MOVING" || infohashes.includes(message.infohash)) {
             // We need to use the infohashes from the ref or updateDownloads will run without the infohash filter
             updateDownloads(infohashes);
         }

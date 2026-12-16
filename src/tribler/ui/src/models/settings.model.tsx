@@ -82,6 +82,7 @@ export interface Settings {
             safeseeding_enabled: boolean;
             saveas: string;
             completed_dir: string;
+            remembered_completed_dir?: string;
             seeding_mode: string;
             seeding_ratio: number;
             seeding_time: number;

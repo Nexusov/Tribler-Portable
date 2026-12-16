@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from asyncio import Future, ensure_future, sleep
 from binascii import hexlify
@@ -89,34 +90,32 @@ class TestDownload(TestBase):
 
         self.assertTrue(future.done())
 
-    def test_move_storage(self) -> None:
-        """
-        Test if storage can be moved.
-        """
-        download = Download(TorrentDef.load_from_memory(TORRENT_WITH_DIRS_CONTENT), self.dlmngr,
-                            checkpoint_disabled=True, config=self.create_mock_download_config())
-        download.handle = Mock(is_valid=Mock(return_value=True))
+    async def test_move_storage(self) -> None:
+        """Both torrents and metadata-only handles switch folders after confirmation."""
+        for tdef in (TorrentDef.load_from_memory(TORRENT_WITH_DIRS_CONTENT), FakeTDef()):
+            manager = Mock(config=MockTriblerConfigManager(), completion_move_lock=asyncio.Lock())
+            download = Download(tdef, manager, checkpoint_disabled=True, config=self.create_mock_download_config())
+            download.handle = Mock(is_valid=Mock(return_value=True))
+            download.handle.status.return_value.moving_storage = False
+            target = Path.cwd() / "some_path"
+            move = download.move_storage(target)
+            async with asyncio.timeout(3):
+                while not download.handle.move_storage.called and not move.done():
+                    await sleep(0.01)
+            self.assertEqual(call(str(target), libtorrent.move_flags_t.fail_if_exist),
+                             download.handle.move_storage.call_args)
+            self.assertEqual(Path("."), download.config.get_dest_dir())
+            download.finish_completion_move(target)
+            self.assertEqual("", await move)
+            self.assertEqual(target, download.config.get_dest_dir())
+            await download.shutdown()
 
-        success = download.move_storage(Path("some_path"))
-
-        self.assertTrue(success)
-        self.assertEqual(Path("some_path"), download.config.get_dest_dir())
-        self.assertEqual(call("some_path", libtorrent.move_flags_t.dont_replace),
-                         download.handle.move_storage.call_args)
-
-    def test_move_storage_no_metainfo(self) -> None:
-        """
-        Test if storage is not moved for torrents without metainfo.
-        """
-        download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True,
-                            config=self.create_mock_download_config())
-        download.handle = Mock(is_valid=Mock(return_value=True))
-
-        success = download.move_storage(Path("some_path"))
-
-        self.assertTrue(success)
-        self.assertEqual(Path("some_path"), download.config.get_dest_dir())
-        self.assertIsNone(download.handle.move_storage.call_args)
+    def test_move_storage_no_handle(self) -> None:
+        """An unready download keeps its current folder."""
+        download = Download(FakeTDef(), self.dlmngr, checkpoint_disabled=True, config=self.create_mock_download_config())
+        with self.assertRaises(RuntimeError):
+            download.move_storage(Path.cwd())
+        self.assertEqual(Path("."), download.config.get_dest_dir())
 
     async def test_save_checkpoint_disabled(self) -> None:
         """
@@ -831,7 +830,7 @@ class TestDownload(TestBase):
 
     async def test_move_after_finish(self) -> None:
         """
-        Test if a move to a valid path is triggered after finishing.
+        Keep the source folder until libtorrent confirms an automatic move.
         """
         config = MockTriblerConfigManager()
         download = Download(TorrentDef.load_from_memory(TORRENT_WITH_DIRS_CONTENT), Mock(config=config),
@@ -843,8 +842,8 @@ class TestDownload(TestBase):
 
         download.on_torrent_finished_alert(Mock())
 
-        self.assertEqual(call("folder", libtorrent.move_flags_t.dont_replace), download.handle.move_storage.call_args)
-        self.assertEqual(Path("folder"), download.config.get_dest_dir())
+        self.assertEqual(Path("."), download.config.get_dest_dir())
+        await download.shutdown()
 
     async def test_move_after_finish_unset(self) -> None:
         """

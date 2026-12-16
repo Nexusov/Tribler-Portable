@@ -34,6 +34,30 @@ class PortablePathsTest(unittest.TestCase):
         settings.set("state_dir", str(state))
         return settings
 
+    def test_download_prompt_defaults_and_existing_choice(self) -> None:
+        settings = self.load()
+        self.assertTrue(settings.get("libtorrent/ask_download_settings"))
+        self.assertIsNone(DownloadConfig.from_defaults(settings).get_completed_dir())
+        settings.set("libtorrent/ask_download_settings", False)
+        settings.write()
+        self.assertFalse(self.load().get("libtorrent/ask_download_settings"))
+
+    def test_remembered_folder_moves_with_profile_without_enabling_transfers(self) -> None:
+        settings = self.load()
+        previous = self.root.parent / "Old"
+        settings.set("state_dir", str(previous / "Data"))
+        settings.set("libtorrent/download_defaults/remembered_completed_dir", str(previous / "Done"))
+        settings.set("libtorrent/ask_download_settings", False)
+        settings.write()
+        restored = self.load()
+        self.assertEqual(restored.get("libtorrent/download_defaults/remembered_completed_dir"), str(self.root / "Done"))
+        self.assertIsNone(DownloadConfig.from_defaults(restored).get_completed_dir())
+        restored.set("libtorrent/download_defaults/completed_dir", str(self.root / "Done"))
+        download = DownloadConfig.from_defaults(restored)
+        self.assertEqual(download.get_completed_dir(), self.root / "Done")
+        download.set_completed_dir("")
+        self.assertIsNone(download.get_completed_dir())
+
     def test_only_legacy_file_selections_need_a_rewrite(self) -> None:
         config = DownloadConfig.from_defaults(self.load())
         config.config["download_defaults"]["selected_file_indexes"] = "[1, 23]"

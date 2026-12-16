@@ -69,6 +69,8 @@ def configure_portable_paths(config: TriblerConfigManager, root: Path) -> None:
     defaults = config.get("libtorrent/download_defaults")
     config.set("libtorrent/download_defaults/saveas", relocate(defaults.get("saveas", str(root / "Downloads"))))
     config.set("libtorrent/download_defaults/completed_dir", relocate(defaults.get("completed_dir", "")))
+    config.set("libtorrent/download_defaults/remembered_completed_dir",
+               relocate(defaults.get("remembered_completed_dir", "")))
     config.set("libtorrent/download_defaults/torrent_folder", relocate(defaults.get("torrent_folder", "")))
     config.set("libtorrent/download_defaults/trackers_file", relocate(defaults.get("trackers_file", "")))
     config.set("watch_folder/directory", relocate(config.get("watch_folder/directory")))

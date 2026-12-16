@@ -3,6 +3,7 @@ Keep this text for the test_stream test.
 """
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from unittest.mock import AsyncMock, Mock, call, mock_open, patch
 
@@ -258,6 +259,36 @@ class TestDownloadsEndpoint(TestBase):
         self.assertEqual(1, response_body_json["checkpoints"]["total"])
         self.assertEqual(1, response_body_json["checkpoints"]["loaded"])
         self.assertTrue(response_body_json["checkpoints"]["all_loaded"])
+
+    async def test_transfer_fields_in_downloads(self) -> None:
+        """Expose current transfer state separately from the scheduled folder and download progress."""
+        job = self.create_mock_download()
+        self.set_loaded_downloads([job])
+        job.config.set_completed_dir(Path("Later"))
+        job.completion_move_target = "Now"
+        job.completion_move_status = "moving"
+        job.completion_move_cross_volume = True
+        request = MockRequest("/api/downloads", query={})
+        response = await response_to_json(await self.endpoint.get_downloads(request))
+        item = response["downloads"][0]
+        self.assertEqual("Later", item["completed_dir"])
+        self.assertEqual("Now", item["completion_move_target"])
+        self.assertEqual("moving", item["completion_move_status"])
+        self.assertTrue(item["completion_move_cross_volume"])
+        self.assertEqual(0, item["completion_move_time"])
+        self.assertEqual(0, item["completion_move_retry_at"])
+
+    async def test_invalid_completion_target(self) -> None:
+        """Malformed paths are rejected before changing the previously scheduled move."""
+        job = self.create_mock_download()
+        original = Path.cwd()
+        job.config.set_completed_dir(original)
+        self.download_manager.get_download.return_value = job
+        for invalid in ("relative", 123, None, "path\x00"):
+            request = MockRequest("/api/downloads/" + "01" * 20, "PATCH",
+                                  {"state": "move_after_download", "completed_dir": invalid}, {"infohash": "01" * 20})
+            self.assertEqual(400, (await self.endpoint.update_download(request)).status)
+            self.assertEqual(original, job.config.get_completed_dir())
 
     async def test_get_downloads_invalid_handle_download(self) -> None:
         """
@@ -703,6 +734,19 @@ class TestDownloadsEndpoint(TestBase):
         self.assertEqual("01" * 20, response_body_json["infohash"])
         self.assertEqual(call(), download.handle.force_recheck.call_args)
 
+    async def test_manual_move_during_automatic_transfer(self) -> None:
+        """A second transfer must not replace the target while libtorrent is still moving data."""
+        download = self.create_mock_download()
+        download.completion_move_status = "moving"
+        download.handle = Mock()
+        self.download_manager.get_download.return_value = download
+        request = MockRequest("/api/downloads/" + "01" * 20, "PATCH",
+                              {"state": "move_storage", "dest_dir": str(Path(__file__).parent)},
+                              {"infohash": "01" * 20})
+        response = await self.endpoint.update_download(request)
+        self.assertEqual(HTTP_BAD_REQUEST, response.status)
+        download.handle.move_storage.assert_not_called()
+
     async def test_update_download_state_move_storage_no_dest_dir(self) -> None:
         """
         Test if a graceful error is returned when no dest dir is specified when setting the move storage state.
@@ -718,26 +762,61 @@ class TestDownloadsEndpoint(TestBase):
         self.assertEqual(HTTP_BAD_REQUEST, response.status)
         self.assertEqual("Target directory (I don't exist) does not exist", response_body_json["error"]["message"])
 
-    async def test_update_download_state_move_storage(self) -> None:
-        """
-        Test if a download can be set to the move_storage state.
-        """
+    async def test_change_completed_dir(self) -> None:
+        """A planned transfer can be edited without touching active storage."""
         download = self.create_mock_download()
-        download.tdef = Mock(infohash=b"\x01" * 20)
-        download.handle = Mock(is_valid=Mock(return_value=True))
-        self.download_manager.get_download = Mock(return_value=download)
+        self.download_manager.get_download.return_value = download
+        original = download.config.get_dest_dir()
+        for folder in (str(Path.cwd()), str(Path.cwd().parent), ""):
+            request = MockRequest("/api/downloads/" + "01" * 20, "PATCH",
+                                  {"state": "move_after_download", "completed_dir": folder}, {"infohash": "01" * 20})
+            response = await self.endpoint.update_download(request)
+            self.assertEqual(200, response.status)
+            self.assertEqual(download.config.get_dest_dir(), original)
+            self.assertEqual(str(download.config.get_completed_dir() or ""), folder)
+
+    async def test_edit_completed_transfer_only_when_pending(self) -> None:
+        """Already moved jobs cannot silently trigger another automatic transfer."""
+        download = self.create_mock_download()
+        download.lt_status = Mock(is_finished=True)
+        self.download_manager.get_download.return_value = download
         request = MockRequest("/api/downloads/" + "01" * 20, "PATCH",
-                              {"state": "move_storage", "dest_dir": str(Path(__file__).parent)},
-                              {"infohash": "01" * 20})
+                              {"state": "move_after_download", "completed_dir": str(Path.cwd())}, {"infohash": "01" * 20})
+        self.assertEqual(400, (await self.endpoint.update_download(request)).status)
+        download.config.set_completed_dir(Path.cwd().parent)
+        download.completion_move_status = "space"
+        self.assertEqual(200, (await self.endpoint.update_download(request)).status)
+        self.assertEqual(Path.cwd(), download.config.get_completed_dir())
+        download.completion_move_status = "moving"
+        self.assertEqual(400, (await self.endpoint.update_download(request)).status)
 
-        response = await self.endpoint.update_download(request)
-        response_body_json = await response_to_json(response)
-
-        self.assertEqual(200, response.status)
-        self.assertTrue(response_body_json["modified"])
-        self.assertEqual("01" * 20, response_body_json["infohash"])
-        self.assertEqual(call(str(Path(__file__).parent), libtorrent.move_flags_t.dont_replace),
+    async def test_update_download_state_move_storage(self) -> None:
+        """A manual transfer on a partial download preserves its planned target until success."""
+        download = self.create_mock_download()
+        download.tdef = TorrentDef.load_from_memory(TORRENT_WITH_DIRS_CONTENT)
+        self.download_manager.completion_move_lock = asyncio.Lock()
+        download.lt_status = Mock(is_finished=False, moving_storage=False, total_wanted=100, total_wanted_done=15)
+        download.handle = Mock(is_valid=Mock(return_value=True), status=Mock(return_value=download.lt_status))
+        self.download_manager.get_download.return_value = download
+        original = download.config.get_dest_dir()
+        planned = Path.cwd().parent
+        download.config.set_completed_dir(planned)
+        destination = Path(__file__).parent
+        request = MockRequest("/api/downloads/" + "01" * 20, "PATCH",
+                              {"state": "move_storage", "dest_dir": str(destination)}, {"infohash": "01" * 20})
+        pending = asyncio.create_task(self.endpoint.update_download(request))
+        async with asyncio.timeout(3):
+            while not download.handle.move_storage.called and not pending.done():
+                await asyncio.sleep(0.01)
+        self.assertEqual(original, download.config.get_dest_dir())
+        self.assertEqual(call(str(destination), libtorrent.move_flags_t.fail_if_exist),
                          download.handle.move_storage.call_args)
+        download.finish_completion_move(destination)
+        response = await pending
+        self.assertEqual(200, response.status)
+        self.assertEqual(destination, download.config.get_dest_dir())
+        self.assertEqual(planned, download.config.get_completed_dir())
+        self.assertEqual(0, download.config.get_move_time())
 
     async def test_update_download_nothing(self) -> None:
         """

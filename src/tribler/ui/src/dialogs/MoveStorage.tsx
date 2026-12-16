@@ -8,94 +8,67 @@ import {
     DialogTitle,
 } from "@/components/ui/dialog";
 import {Button} from "@/components/ui/button";
-import {DialogProps} from "@radix-ui/react-dialog";
-import {JSX} from "react/jsx-runtime";
-import {Label} from "@/components/ui/label";
-import {useTranslation} from "react-i18next";
 import {PathInput} from "@/components/path-input";
-import {useEffect, useState} from "react";
-import {Download} from "@/models/download.model";
-import {TFunction} from "i18next";
-import {Checkbox} from "@/components/ui/checkbox";
+import {useTranslation} from "react-i18next";
+import {useState} from "react";
+import toast from "react-hot-toast";
+import {triblerService} from "@/services/tribler.service";
+import {isErrorDict} from "@/services/reporting";
+import {hasPlannedMove} from "@/pages/Downloads/move";
+import type {MoveStorageProps} from "./types";
 
-interface MoveStorageProps {
-    selectedDownloads: Download[];
-    onMove: (selectedDownloads: Download[], storageLocation: string, completedLocation: string, t: TFunction) => void;
-}
-
-export default function MoveStorage(props: JSX.IntrinsicAttributes & DialogProps & MoveStorageProps) {
+export default function MoveStorage({selection: {downloads, mode}, onClose, onRefresh}: MoveStorageProps) {
     const {t} = useTranslation();
-    const [storageLocation, setStorageLocation] = useState("");
-    const [completedLocation, setCompletedLocation] = useState("");
-    const [moveCompleted, setMoveCompleted] = useState<boolean>(false);
+    const after = mode === "after";
+    const title = t(after ? "MoveAfterDownload" : "MoveNow");
+    const locations = downloads.map((item) => (after ? item.completed_dir : item.destination));
+    const [path, setPath] = useState(() => (new Set(locations).size === 1 ? locations[0] : ""));
+    const canCancel = after && downloads.some(hasPlannedMove);
+    const changed = locations.some((location) => location !== path);
 
-    useEffect(() => {
-        if (props.open) {
-            const destination = props.selectedDownloads[0]?.destination || "";
-            const completed_dir = props.selectedDownloads[0]?.completed_dir || "";
-            setStorageLocation(destination);
-            setCompletedLocation(completed_dir);
-            setMoveCompleted(destination !== completed_dir && completed_dir.length !== 0);
+    async function apply(target: string) {
+        onClose();
+
+        for (const [index, download] of downloads.entries()) {
+            if (locations[index] === target || (!target && !hasPlannedMove(download))) {
+                continue;
+            }
+
+            const {infohash, name} = download;
+            const result = after
+                ? await triblerService.scheduleMove({infohash, path: target})
+                : await triblerService.moveDownload(infohash, target);
+
+            if (result !== true) {
+                const reason = result && isErrorDict(result) ? result.error.message : t("ToastErrorGenNetworkErr");
+                toast.error([name, t("ToastErrorDownloadMove"), reason].join("\n"));
+            }
         }
-    }, [props.open]);
+
+        onRefresh?.();
+    }
 
     return (
-        <Dialog open={props.open} onOpenChange={props.onOpenChange}>
+        <Dialog open onOpenChange={onClose}>
             <DialogContent className="max-w-3xl">
                 <DialogHeader>
-                    <DialogTitle>{t("ChangeStorage")}</DialogTitle>
-                    <DialogDescription>{t("ChangeStorageDescription")}</DialogDescription>
+                    <DialogTitle>{title}</DialogTitle>
+                    <DialogDescription className="max-h-24 overflow-auto break-all">
+                        {downloads.map(({name}) => name).join(", ")}
+                    </DialogDescription>
                 </DialogHeader>
-                <div className="flex items-center">
-                    <Label htmlFor="dest_dir" className="w-64 whitespace-nowrap">
-                        {t("ChangeStorageLocation")}
-                    </Label>
-                    <PathInput
-                        className="col-span-5"
-                        path={storageLocation}
-                        onPathChange={(path) => setStorageLocation(path)}
-                    />
-                </div>
-                <div className="flex items-center">
-                    <div className="w-64 flex items-center">
-                        <Checkbox
-                            checked={moveCompleted}
-                            id="move_completed"
-                            onCheckedChange={(value) => setMoveCompleted(value === true)}
-                        />
-                        <label
-                            htmlFor="move_completed"
-                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 whitespace-nowrap pl-2">
-                            {t("MoveAfterCompletion")}
-                        </label>
-                    </div>
-                    <PathInput disabled={!moveCompleted} path={completedLocation} onPathChange={setCompletedLocation} />
-                </div>
-                <DialogFooter>
-                    <Button
-                        variant="outline"
-                        type="submit"
-                        disabled={props.selectedDownloads.every(
-                            (d) =>
-                                d.destination === storageLocation &&
-                                d.completed_dir === completedLocation &&
-                                (d.destination === d.completed_dir || d.completed_dir.length == 0) != moveCompleted
-                        )}
-                        onClick={() => {
-                            props.onMove(
-                                props.selectedDownloads,
-                                storageLocation,
-                                moveCompleted ? completedLocation : storageLocation,
-                                t
-                            );
-                            props.onOpenChange?.(false);
-                        }}>
-                        {t("ChangeStorageButton")}
+                <PathInput label={title} path={path} onPathChange={setPath} />
+                <DialogFooter className="gap-2">
+                    {canCancel && (
+                        <Button variant="outline" className="sm:mr-auto" onClick={() => apply("")}>
+                            {t("CancelPlannedMove")}
+                        </Button>
+                    )}
+                    <Button disabled={!path.trim() || !changed} onClick={() => apply(path)}>
+                        {after ? t("Save") : t("ChangeStorageButton")}
                     </Button>
                     <DialogClose asChild>
-                        <Button variant="outline" type="button">
-                            {t("Cancel")}
-                        </Button>
+                        <Button variant="outline">{t("Cancel")}</Button>
                     </DialogClose>
                 </DialogFooter>
             </DialogContent>

@@ -10,6 +10,7 @@ import {
     ArrowUpToLine,
     Bot,
     CheckCheckIcon,
+    Clock3,
     Clapperboard,
     ExternalLinkIcon,
     HeartHandshake,
@@ -36,6 +37,8 @@ import {
     ContextMenuSubTrigger,
 } from "@/components/ui/context-menu";
 import MoveStorage from "@/dialogs/MoveStorage";
+import type {MoveSelection} from "@/dialogs/types";
+import {canMove, canScheduleMove} from "./move";
 import ConfirmRemove from "@/dialogs/ConfirmRemove";
 import {filterActive, filterInactive} from ".";
 import {EasyTooltip} from "@/components/ui/tooltip";
@@ -111,19 +114,6 @@ function exportTorrents(selectedDownloads: Download[]) {
 
     if (files.length == 1) downloadFile(files[0]);
     else if (files.length > 1) downloadFilesAsZip(files, "torrents.zip");
-}
-
-function moveDownloads(
-    selectedDownloads: Download[],
-    storageLocation: string,
-    completedLocation: string,
-    t: TFunction
-) {
-    selectedDownloads.forEach((download) => {
-        triblerService
-            .moveDownload(download.infohash, storageLocation, completedLocation)
-            .then((response) => handleError(response, t("ToastErrorDownloadMove"), t("ToastErrorGenNetworkErr")));
-    });
 }
 
 function setHops(selectedDownloads: Download[], hops: number, t: TFunction) {
@@ -302,7 +292,7 @@ export function ActionMenu({selectedDownloads, onClick}: {selectedDownloads: Dow
     const seedingRatioRef = useRef<HTMLInputElement | null>(null);
 
     const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
-    const [storageDialogOpen, setStorageDialogOpen] = useState(false);
+    const [moveSelection, setMoveSelection] = useState<MoveSelection>();
     const [anonymityDialogOpen, setAnonymityDialogOpen] = useState(false);
     const [videoDialogOpen, setVideoDialogOpen] = useState<boolean>(false);
     const [videoDownload, setVideoDownload] = useState<Download | null>(null);
@@ -518,10 +508,18 @@ export function ActionMenu({selectedDownloads, onClick}: {selectedDownloads: Dow
                 <ContextMenuItem
                     inset
                     className="hover:bg-neutral-200 dark:hover:bg-neutral-800"
-                    onClick={() => selectedDownloads.length > 0 && setStorageDialogOpen(true)}
-                    disabled={selectedDownloads.length < 1}>
+                    onSelect={() => setMoveSelection({mode: "now", downloads: selectedDownloads})}
+                    disabled={!selectedDownloads.length || !selectedDownloads.every(canMove)}>
                     <MoveIcon className="w-4 mx-2" />
-                    {t("MoveStorage")}..
+                    {t("MoveNow")}
+                </ContextMenuItem>
+                <ContextMenuItem
+                    inset
+                    className="hover:bg-neutral-200 dark:hover:bg-neutral-800"
+                    onSelect={() => setMoveSelection({mode: "after", downloads: selectedDownloads})}
+                    disabled={!selectedDownloads.length || !selectedDownloads.every(canScheduleMove)}>
+                    <Clock3 className="w-4 mx-2" />
+                    {t("MoveAfterDownload")}
                 </ContextMenuItem>
                 <ContextMenuItem
                     inset
@@ -599,12 +597,9 @@ export function ActionMenu({selectedDownloads, onClick}: {selectedDownloads: Dow
                 selectedDownloads={selectedDownloads}
                 setHops={setHops}
             />
-            <MoveStorage
-                open={storageDialogOpen}
-                onOpenChange={setStorageDialogOpen}
-                selectedDownloads={selectedDownloads}
-                onMove={moveDownloads}
-            />
+            {moveSelection && (
+                <MoveStorage selection={moveSelection} onClose={() => setMoveSelection(undefined)} onRefresh={onClick} />
+            )}
             <ConfirmRemove
                 open={removeDialogOpen}
                 onOpenChange={setRemoveDialogOpen}

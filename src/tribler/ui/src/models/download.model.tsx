@@ -20,6 +20,8 @@ export enum StatusCode {
     METADATA = 7,
     LOADING = 8,
     EXIT_NODES = 9,
+    MOVING = 10,
+    QUEUED = 11,
 }
 
 export type Status = keyof typeof StatusCode;
@@ -52,6 +54,24 @@ export interface Download {
     seeding_ratio: number | undefined;
     destination: string;
     completed_dir: string;
+    completion_move_status:
+        | ""
+        | "queued"
+        | "moving"
+        | "space"
+        | "unavailable"
+        | "source_unavailable"
+        | "network"
+        | "denied"
+        | "exists"
+        | "failed";
+    completion_move_cross_volume: boolean;
+    completion_move_shortfall: number;
+    completion_move_retry_at: number;
+    completion_move_error: string;
+    completion_move_source: string;
+    completion_move_target: string;
+    completion_move_time: number;
     total_pieces: number;
     error: string;
     time_added: number;

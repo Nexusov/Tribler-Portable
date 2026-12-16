@@ -11,6 +11,9 @@ import {useLayoutEffect, useRef, useState} from "react";
 import {useTranslation} from "react-i18next";
 import {InfoIcon} from "lucide-react";
 
+import {MoveInfo} from "./MoveCell";
+import {moveState} from "./move";
+
 export default function DownloadDetails({download}: {download: Download | undefined}) {
     const {t} = useTranslation();
 
@@ -27,7 +30,11 @@ export default function DownloadDetails({download}: {download: Download | undefi
         }
     });
 
-    if (!download) return null;
+    if (!download) {
+        return null;
+    }
+
+    const move = moveState(download);
 
     return (
         <Tabs ref={tabsRef} defaultValue="details" className="w-full">
@@ -78,10 +85,10 @@ export default function DownloadDetails({download}: {download: Download | undefi
                             <div className="basis-1/4">{t("Destination")}</div>
                             <div className="basis-3/4 break-all line-clamp-1 flex flex-nowrap items-center">
                                 {download.destination}
-                                {download.completed_dir && download.completed_dir !== download.destination && (
+                                {!move && download.completed_dir && download.completed_dir !== download.destination && (
                                     <TooltipProvider>
                                         <Tooltip>
-                                            <TooltipTrigger>
+                                            <TooltipTrigger aria-label={t("MoveAfterCompletion")}>
                                                 <InfoIcon className="w-4 ml-2" />
                                             </TooltipTrigger>
                                             <TooltipContent>
@@ -95,6 +102,14 @@ export default function DownloadDetails({download}: {download: Download | undefi
                                 )}
                             </div>
                         </div>
+                        {move && (
+                            <div role="status" className="flex flex-row">
+                                <div className="basis-1/4">{t("Files")}</div>
+                                <div className="basis-3/4 break-all">
+                                    <MoveInfo download={download} state={move} />
+                                </div>
+                            </div>
+                        )}
                         <div className="flex flex-row">
                             <div className="basis-1/4">{t("Ratio")}</div>
                             <div className="basis-3/4">

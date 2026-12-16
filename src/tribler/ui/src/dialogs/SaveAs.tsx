@@ -22,17 +22,21 @@ import {Slider} from "@/components/ui/slider";
 import {ColumnDef, Row} from "@tanstack/react-table";
 import {useNavigate} from "react-router-dom";
 import {Settings} from "@/models/settings.model";
-import {DirspaceStatistics} from "@/models/statistics.model";
+import {SpaceTable} from "./SpaceTable";
+import {spaceRows} from "./space";
 import {useTranslation} from "react-i18next";
 import {TFunction} from "i18next";
+import {CompletionFolder} from "@/components/completion-folder";
 import {PathInput} from "@/components/path-input";
 import {ChevronDown, ChevronRight, AlertTriangle} from "lucide-react";
 import {FileTreeItem} from "@/models/file.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
 import {Icons} from "@/components/icons";
-import {EasyTooltip} from "@/components/ui/tooltip";
 import {lookupMagnet, MAX_MAGNET_ATTEMPTS} from "./magnet";
-import type {DialogDownloadConfig} from "./types";
+import type {DialogDownloadConfig, SpacePlan} from "./types";
+
+const SPACE_EDIT_DELAY_MS = 200;
+const SPACE_REFRESH_MS = 15000;
 
 function startDownloadCallback(response: any, t: TFunction) {
     // We have to receive a translation function. Otherwise, we violate React's hook scoping.
@@ -113,7 +117,6 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     const {t} = useTranslation();
 
     const [settings, setSettings] = useState<Settings | undefined>();
-    const [moveCompleted, setMoveCompleted] = useState<boolean>(false);
     const [error, setError] = useState<string | undefined>();
     const [warning, setWarning] = useState<string | undefined>();
     const [exists, setExists] = useState<boolean>(false);
@@ -124,7 +127,9 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     const [attempt, setAttempt] = useState(1);
     const [directConfirmed, setDirectConfirmed] = useState(false);
     const [starting, setStarting] = useState(false);
-    const [dirspaceStatistics, setDirspaceStatistics] = useState<DirspaceStatistics | undefined>(undefined);
+    const [spaceWarning, setSpaceWarning] = useState("");
+    const downloadButton = useRef<HTMLButtonElement>(null);
+    const [plan, setPlan] = useState<SpacePlan | null>();
 
     function OnSelectedFilesChange(row: Row<FileTreeItem>) {
         toggleTree(row.original, !row.original.included);
@@ -165,26 +170,35 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         return total;
     }, [files, params.selected_files]);
 
+    const directory = params.destination || settings?.libtorrent.download_defaults.saveas || "";
+    const {completed_dir} = params;
+    const moving = !!completed_dir;
+    const required = files.length ? torrentSize : undefined;
+
     useEffect(() => {
-        const {destination} = params;
-        setDirspaceStatistics(undefined);
-        if (!destination) {
+        if (!props.open || !directory || starting) {
             return;
         }
 
-        let current = true;
-        const timer = window.setTimeout(async () => {
-            const usage = await triblerService.getDirspaceStatistics(destination);
+        setPlan(undefined);
+        const controller = new AbortController();
+        const {signal} = controller;
+        let timer = window.setTimeout(refresh, SPACE_EDIT_DELAY_MS);
 
-            if (current && usage && !isErrorDict(usage)) {
-                setDirspaceStatistics(usage);
+        async function refresh() {
+            const estimate = await triblerService.getSpacePlan({directory, completed_dir, signal});
+
+            if (!signal.aborted) {
+                setPlan(estimate);
+                timer = window.setTimeout(refresh, SPACE_REFRESH_MS);
             }
-        }, 200);
+        }
+
         return () => {
-            current = false;
+            controller.abort();
             window.clearTimeout(timer);
         };
-    }, [params.destination]);
+    }, [props.open, directory, completed_dir, starting]);
 
     const navigate = useNavigate();
 
@@ -200,9 +214,9 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             setSettings(undefined);
             setDescription("");
             setWarning(undefined);
+            setSpaceWarning("");
             setStarting(false);
             setDirectConfirmed(false);
-            setMoveCompleted(false);
             setError(undefined);
             setExists(false);
             setFiles([]);
@@ -232,7 +246,6 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
             };
             setSettings(newSettings);
             setParams(initial);
-            setMoveCompleted(!!initial.completed_dir);
 
             if (newSettings.libtorrent.ask_download_settings === false && initial.anon_hops) {
                 startDownload(initial);
@@ -330,7 +343,7 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
     async function confirmDownload() {
         const signal = dialogSignal.current;
 
-        if (starting || !settings || !signal || signal.aborted) {
+        if (starting || !settings || !signal || signal.aborted || params.completed_dir === undefined) {
             return;
         }
 
@@ -343,27 +356,33 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         }
 
         setStarting(true);
-        const usage =
-            dirspaceStatistics ??
-            (torrentSize && params.destination
-                ? await triblerService.getDirspaceStatistics(params.destination)
-                : undefined);
+        const estimate = await triblerService.getSpacePlan({directory, completed_dir, signal});
 
         if (signal.aborted) {
             return;
         }
 
-        if (
-            usage &&
-            !isErrorDict(usage) &&
-            torrentSize > usage.free &&
-            !window.confirm(t("LowSpaceConfirm", "Not enough free space. Continue anyway?"))
-        ) {
-            setStarting(false);
+        setPlan(estimate);
+        const warnings: string[] = [];
+
+        if (estimate) {
+            for (const {label, disk, short} of spaceRows({plan: estimate, moving, required})) {
+                if (!disk) {
+                    warnings.push(t(label) + " · " + t("SpaceUnavailable"));
+                } else if (short) {
+                    warnings.push(t(label) + " · " + t("SpaceShort") + " " + formatBytes(short));
+                }
+            }
+        } else {
+            warnings.push(t("SpaceCheckFailed"));
+        }
+
+        if (warnings.length) {
+            setSpaceWarning(warnings.join("\n"));
             return;
         }
 
-        startDownload({...params, completed_dir: moveCompleted ? params.completed_dir : ""});
+        startDownload({...params, destination: directory});
     }
 
     function startDownload(config: DownloadConfig) {
@@ -379,12 +398,13 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
         navigate("/downloads/all");
     }
 
+    const missingCompletionFolder = params.completed_dir === undefined;
     const canStartWithoutMetadata = !!error && isMagnet && !!settings;
     const needsConsent = isMagnet && !!settings && params.anon_hops === 0 && !directConfirmed;
     const method = t(params.anon_hops !== 0 ? "anonymously" : "directly");
     return (
         <Dialog {...props}>
-            <DialogContent className="max-w-5xl">
+            <DialogContent className="max-h-[95dvh] max-w-5xl overflow-y-auto">
                 <DialogHeader>
                     <DialogTitle>{t("DownloadTorrent")}</DialogTitle>
                     <DialogDescription className="break-all text-xs max-w-4xl line-clamp-2">
@@ -392,193 +412,162 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                     </DialogDescription>
                 </DialogHeader>
 
-                <div className="flex flex-cols-[theme(spacing.64)_1fr] flex-rows-2 mt-2">
+                <div className="contents" inert={starting}>
                     {description && (
-                        <>
-                            <Label htmlFor="dest_dir" className="whitespace-nowrap mr-5">
-                                {t("Description")}
-                            </Label>
+                        <div className="flex items-center">
+                            <Label className="whitespace-nowrap mr-5">{t("Description")}</Label>
                             <div className="text-sm">{description}</div>
+                        </div>
+                    )}
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                        <Label className="sm:min-w-48">{t("Destination")}</Label>
+                        <PathInput
+                            label={t("Destination")}
+                            path={directory}
+                            onPathChange={(path) => setParams({...params, destination: path})}
+                        />
+                    </div>
+
+                    {settings && (
+                        <CompletionFolder
+                            defaults={settings.libtorrent.download_defaults}
+                            onDownloadPath={(completed_dir) => setParams((previous) => ({...previous, completed_dir}))}
+                        />
+                    )}
+
+                    <div role="status" className="min-w-0 empty:hidden">
+                        {plan === null && <p className="text-sm">{t("SpaceCheckFailed")}</p>}
+                        {plan && <SpaceTable plan={plan} moving={moving} required={required} />}
+                    </div>
+
+                    {error === undefined && files.length > 0 && (
+                        <>
+                            <SimpleTable
+                                data={files}
+                                columns={fileColumns}
+                                allowSelectCheckbox={true}
+                                expandable={true}
+                                style={{maxHeight: 200}}
+                            />
+                            {exists && <span className="text-center text-tribler text-sm">{t("DownloadExists")}</span>}
                         </>
                     )}
-                </div>
-                <div className="flex flex-cols-[theme(spacing.64)_1fr] flex-rows-2 mt-2">
-                    <div className="flex flex-cols-2 items-center flex-rows-1 whitespace-nowrap mr-5">
-                        <Label className="align-middle" htmlFor="dest_dir">
-                            {t("Destination")}
-                        </Label>
-                        <div className="ml-2" hidden={files.length == 0 || dirspaceStatistics === undefined}>
-                            {dirspaceStatistics === undefined ? (
-                                <Label />
-                            ) : torrentSize > dirspaceStatistics.free ? (
-                                <EasyTooltip content={t("DestinationFull")}>
-                                    <Icons.redcross />
-                                </EasyTooltip>
-                            ) : (
-                                <EasyTooltip
-                                    content={`Torrent: ${formatBytes(torrentSize)} Free: ${formatBytes(dirspaceStatistics.free)}`}>
-                                    <Icons.diskusage
-                                        disktotal={dirspaceStatistics.total}
-                                        diskused={dirspaceStatistics.used}
-                                        torrentsize={torrentSize}
-                                    />
-                                </EasyTooltip>
-                            )}
-                        </div>
-                    </div>
-                    <PathInput
-                        path={params.destination || settings?.libtorrent?.download_defaults?.saveas || ""}
-                        onPathChange={(path) => setParams({...params, destination: path})}
-                    />
-                </div>
 
-                <div className="flex items-center">
-                    <div className="w-64 flex items-center">
-                        <Checkbox
-                            checked={moveCompleted}
-                            id="move_completed"
-                            onCheckedChange={(value) => setMoveCompleted(value === true)}
-                        />
-                        <label
-                            htmlFor="move_completed"
-                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70 whitespace-nowrap pl-2">
-                            {t("MoveAfterCompletion")}
-                        </label>
-                    </div>
-                    <PathInput
-                        disabled={!moveCompleted}
-                        path={params.completed_dir || ""}
-                        onPathChange={(path) => setParams({...params, completed_dir: path})}
-                    />
-                </div>
-
-                {error === undefined && files.length > 0 && (
-                    <>
-                        <SimpleTable
-                            data={files}
-                            columns={fileColumns}
-                            allowSelectCheckbox={true}
-                            expandable={true}
-                            style={{maxHeight: 200}}
-                        />
-                        {exists && <span className="text-center text-tribler text-sm">{t("DownloadExists")}</span>}
-                    </>
-                )}
-
-                {needsConsent && files.length === 0 && (
-                    <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
-                        {t("ConfirmDirectMagnet")}
-                        <Button
-                            type="button"
-                            variant="outline"
-                            onClick={() => {
-                                setDirectConfirmed(true);
-                                void loadMetadata(0);
-                            }}>
-                            {t("DirectMagnetLookup")}
-                        </Button>
-                    </div>
-                )}
-                {!needsConsent && error === undefined && files.length === 0 && (
-                    <div className="flex justify-center p-5" role="status">
-                        {settings &&
-                            (isMagnet
-                                ? t("MagnetSearching", {method, attempt, total: MAX_MAGNET_ATTEMPTS})
-                                : t("LoadingTorrent", {method}))}
-                        <Icons.spinner aria-hidden="true" className="h-6 w-6 mx-3" />
-                    </div>
-                )}
-                {error !== undefined && (
-                    <div className="flex flex-wrap items-center justify-center gap-3 text-center text-sm">
-                        <span className="text-tribler" role="alert">
-                            {error}
-                        </span>
-                        {canStartWithoutMetadata && (
+                    {needsConsent && files.length === 0 && (
+                        <div className="flex flex-wrap items-center justify-center gap-3 text-sm">
+                            {t("ConfirmDirectMagnet")}
                             <Button
                                 type="button"
                                 variant="outline"
-                                disabled={starting}
-                                onClick={() => loadMetadata(params.anon_hops)}>
-                                {t("PortableRetry")}
+                                onClick={() => {
+                                    setDirectConfirmed(true);
+                                    void loadMetadata(0);
+                                }}>
+                                {t("DirectMagnetLookup")}
                             </Button>
-                        )}
-                    </div>
-                )}
+                        </div>
+                    )}
+                    {!needsConsent && error === undefined && files.length === 0 && (
+                        <div className="flex justify-center p-5" role="status">
+                            {settings &&
+                                (isMagnet
+                                    ? t("MagnetSearching", {method, attempt, total: MAX_MAGNET_ATTEMPTS})
+                                    : t("LoadingTorrent", {method}))}
+                            <Icons.spinner aria-hidden="true" className="h-6 w-6 mx-3" />
+                        </div>
+                    )}
+                    {error !== undefined && (
+                        <div className="flex flex-wrap items-center justify-center gap-3 text-center text-sm">
+                            <span className="text-tribler" role="alert">
+                                {error}
+                            </span>
+                            {canStartWithoutMetadata && (
+                                <Button
+                                    type="button"
+                                    variant="outline"
+                                    disabled={starting}
+                                    onClick={() => loadMetadata(params.anon_hops)}>
+                                    {t("PortableRetry")}
+                                </Button>
+                            )}
+                        </div>
+                    )}
 
-                <div className="flex items-center space-x-2 mt-5">
-                    <Checkbox
-                        checked={params.auto_managed || false}
-                        id="auto_managed"
-                        onCheckedChange={(value) => setParams({...params, auto_managed: !!value})}
-                    />
-                    <label
-                        htmlFor="auto_managed"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                        {t("AutoManageEnable")}
-                    </label>
-                </div>
-                <div className="flex items-center space-x-2">
-                    <Checkbox
-                        checked={params.anon_hops !== 0}
-                        disabled={!settings || starting || triblerService.strictAnonymityActive}
-                        onCheckedChange={(value) =>
-                            changeHops(value ? settings?.libtorrent.download_defaults.number_hops || 1 : 0)
-                        }
-                        id="download_anonymous"
-                    />
-                    <label
-                        htmlFor="download_anonymous"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                        {t("DownloadAnon")}
-                    </label>
-                    <div className="grow" />
-                    <div className="relative items-enter mb-3">
-                        <Slider
-                            className="w-64"
-                            value={[params.anon_hops]}
-                            min={triblerService.strictAnonymityActive ? 1 : 0}
-                            max={3}
-                            step={1}
-                            disabled={!settings || starting}
-                            onValueChange={([hops]) => changeHops(hops)}
+                    <div className="flex items-center space-x-2 mt-5">
+                        <Checkbox
+                            checked={params.auto_managed || false}
+                            id="auto_managed"
+                            onCheckedChange={(value) => setParams({...params, auto_managed: !!value})}
                         />
-                        <label className="absolute left-0 text-xs">
-                            {params.anon_hops == 0
-                                ? ""
-                                : params.anon_hops == 1
-                                  ? t("OneHop")
-                                  : params.anon_hops == 2
-                                    ? t("TwoHops")
-                                    : t("ThreeHops")}
+                        <label
+                            htmlFor="auto_managed"
+                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                            {t("AutoManageEnable")}
                         </label>
                     </div>
-                </div>
-                <div className="flex items-center space-x-2">
-                    <Checkbox
-                        checked={params.safe_seeding}
-                        onCheckedChange={(value) => setParams({...params, safe_seeding: !!value})}
-                        disabled={params.anon_hops !== 0}
-                        id="seed_anonymous"
-                    />
-                    <label
-                        htmlFor="seed_anonymous"
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                        {t("SeedAnon")}
-                    </label>
-                </div>
-                <div className="flex items-center space-x-2">
-                    <Checkbox
-                        checked={params.only_metadata}
-                        hidden={!canStartWithoutMetadata}
-                        onCheckedChange={(value) => setParams({...params, only_metadata: !!value})}
-                        id="only_metadata"
-                    />
-                    <label
-                        htmlFor="only_metadata"
-                        hidden={!canStartWithoutMetadata}
-                        className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
-                        {t("StopAfterMetadata")}
-                    </label>
+                    <div className="flex items-center space-x-2">
+                        <Checkbox
+                            checked={params.anon_hops !== 0}
+                            disabled={!settings || starting || triblerService.strictAnonymityActive}
+                            onCheckedChange={(value) =>
+                                changeHops(value ? settings?.libtorrent.download_defaults.number_hops || 1 : 0)
+                            }
+                            id="download_anonymous"
+                        />
+                        <label
+                            htmlFor="download_anonymous"
+                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                            {t("DownloadAnon")}
+                        </label>
+                        <div className="grow" />
+                        <div className="relative items-enter mb-3">
+                            <Slider
+                                className="w-64"
+                                value={[params.anon_hops]}
+                                min={triblerService.strictAnonymityActive ? 1 : 0}
+                                max={3}
+                                step={1}
+                                disabled={!settings || starting}
+                                onValueChange={([hops]) => changeHops(hops)}
+                            />
+                            <label className="absolute left-0 text-xs">
+                                {params.anon_hops == 0
+                                    ? ""
+                                    : params.anon_hops == 1
+                                      ? t("OneHop")
+                                      : params.anon_hops == 2
+                                        ? t("TwoHops")
+                                        : t("ThreeHops")}
+                            </label>
+                        </div>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                        <Checkbox
+                            checked={params.safe_seeding}
+                            onCheckedChange={(value) => setParams({...params, safe_seeding: !!value})}
+                            disabled={params.anon_hops !== 0}
+                            id="seed_anonymous"
+                        />
+                        <label
+                            htmlFor="seed_anonymous"
+                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                            {t("SeedAnon")}
+                        </label>
+                    </div>
+                    <div className="flex items-center space-x-2">
+                        <Checkbox
+                            checked={params.only_metadata}
+                            hidden={!canStartWithoutMetadata}
+                            onCheckedChange={(value) => setParams({...params, only_metadata: !!value})}
+                            id="only_metadata"
+                        />
+                        <label
+                            htmlFor="only_metadata"
+                            hidden={!canStartWithoutMetadata}
+                            className="text-sm font-medium leading-none peer-disabled:cursor-not-allowed peer-disabled:opacity-70">
+                            {t("StopAfterMetadata")}
+                        </label>
+                    </div>
                 </div>
                 <DialogFooter>
                     {warning && (
@@ -590,8 +579,15 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                     <Button
                         variant="outline"
                         type="submit"
+                        ref={downloadButton}
                         onClick={confirmDownload}
-                        disabled={exists || !settings || starting || (!files.length && !canStartWithoutMetadata)}>
+                        disabled={
+                            exists ||
+                            !settings ||
+                            starting ||
+                            missingCompletionFolder ||
+                            (!files.length && !canStartWithoutMetadata)
+                        }>
                         {canStartWithoutMetadata ? t("StartMagnet", "Start magnet without metadata") : t("Download")}
                     </Button>
                     <DialogClose asChild>
@@ -600,6 +596,33 @@ export default function SaveAs(props: SaveAsProps & JSX.IntrinsicAttributes & Di
                         </Button>
                     </DialogClose>
                 </DialogFooter>
+                <Dialog
+                    open={props.open && !!spaceWarning}
+                    onOpenChange={(open) => {
+                        if (!open) {
+                            setSpaceWarning("");
+                            setStarting(false);
+                        }
+                    }}>
+                    <DialogContent
+                        onCloseAutoFocus={(event) => {
+                            event.preventDefault();
+                            downloadButton.current?.focus();
+                        }}>
+                        <DialogHeader>
+                            <DialogTitle>{t("SpaceContinue")}</DialogTitle>
+                            <DialogDescription className="whitespace-pre-line">{spaceWarning}</DialogDescription>
+                        </DialogHeader>
+                        <DialogFooter>
+                            <DialogClose asChild>
+                                <Button variant="outline">{t("Cancel")}</Button>
+                            </DialogClose>
+                            <Button type="button" onClick={() => startDownload({...params, destination: directory})}>
+                                {t("Continue")}
+                            </Button>
+                        </DialogFooter>
+                    </DialogContent>
+                </Dialog>
             </DialogContent>
         </Dialog>
     );

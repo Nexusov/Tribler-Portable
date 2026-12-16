@@ -1,3 +1,4 @@
+from pathlib import Path
 from unittest.mock import Mock
 
 from ipv8.test.base import TestBase
@@ -11,6 +12,30 @@ class TestStatisticsEndpoint(TestBase):
     """
     Tests for the StatisticsEndpoint class.
     """
+
+    async def test_space_plan(self) -> None:
+        """A transfer within the volume needs no second copy."""
+        endpoint = StatisticsEndpoint()
+        endpoint.session = Mock()
+        source = Path.cwd()
+        job = Mock(hidden=False)
+        job.config.get_dest_dir.return_value = source
+        job.config.get_completed_dir.return_value = source / "Done"
+        job.lt_status = Mock(total_wanted=40, total_wanted_done=10)
+        endpoint.session.download_manager.get_downloads.return_value = [job]
+        request = MockRequest("/api/statistics/space-plan", "PUT",
+                              {"directory": str(source), "completed_dir": str(source / "Final")})
+        plan = await response_to_json(await endpoint.get_space_plan(request))
+        self.assertTrue(plan["same_volume"])
+        self.assertEqual(30, plan["destination"]["planned"])
+        self.assertFalse(plan["incomplete"])
+
+    async def test_space_plan_invalid_path(self) -> None:
+        """Malformed paths should not reach the filesystem."""
+        endpoint = StatisticsEndpoint()
+        endpoint.session = Mock()
+        request = MockRequest("/api/statistics/space-plan", "PUT", {"directory": "test", "completed_dir": 123})
+        self.assertEqual(400, (await endpoint.get_space_plan(request)).status)
 
     async def test_tunnel_counts(self) -> None:
         """Report only BitTorrent exit candidates and no peer identities."""

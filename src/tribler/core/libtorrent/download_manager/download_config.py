@@ -50,6 +50,8 @@ class StateConfigSection(TypedDict):
     metainfo: NotRequired[str]
     engineresumedata: NotRequired[str]
     post_handle_ops: NotRequired[int]
+    move_source: NotRequired[str]
+    move_time: NotRequired[int]
 
 
 class DownloadConfigSection(TypedDict):
@@ -166,7 +168,33 @@ class DownloadConfig:
 
         :param path: A path of a directory.
         """
-        self.config["download_defaults"]["saveas"] = portable_path(path, self.root)
+        destination = portable_path(path, self.root)
+        if destination != self.config["download_defaults"].get("saveas"):
+            self.clear_move_history()
+        self.config["download_defaults"]["saveas"] = destination
+
+    def clear_move_history(self) -> None:
+        """A later manual relocation invalidates the previous completion marker."""
+        self.config.remove_option("state", "move_source")
+        self.config.remove_option("state", "move_time")
+
+    def record_move(self, destination: Path, timestamp: int) -> None:
+        """Record a confirmed transfer in the same checkpoint as its destination."""
+        source = self.get_dest_dir()
+        self.set_dest_dir(destination)
+        if source != destination:
+            self.config["state"]["move_source"] = portable_path(source, self.root)
+            self.config["state"]["move_time"] = str(timestamp)
+
+    def get_move_source(self) -> str:
+        """Resolve the original download directory relative to the portable root."""
+        source = self.config["state"].get("move_source", "")
+        return str(self.root / source) if self.root and source else source
+
+    def get_move_time(self) -> int:
+        """Unix timestamp of the last successful completion move, if any."""
+        timestamp = self.config["state"].get("move_time", "")
+        return int(timestamp) if timestamp.isdecimal() and len(timestamp) <= 12 else 0
 
     def get_dest_dir(self) -> Path:
         """

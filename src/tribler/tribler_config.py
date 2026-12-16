@@ -161,6 +161,7 @@ class DownloadDefaultsConfig(TypedDict):
     torrent_folder: str
     auto_managed: bool
     completed_dir: str
+    remembered_completed_dir: str
 
 
 class LibtorrentConfig(TypedDict):
@@ -348,7 +349,8 @@ DEFAULT_CONFIG = {
             trackers_file="",
             torrent_folder="",
             auto_managed=False,
-            completed_dir=""),
+            completed_dir="",
+            remembered_completed_dir=""),
         # active_* defaults are the same as the ones used by libtorrent
         active_downloads=3,
         active_seeds=5,
@@ -357,7 +359,7 @@ DEFAULT_CONFIG = {
         active_tracker_limit=1600,
         active_lsd_limit=60,
         active_limit=500,
-        ask_download_settings=False,
+        ask_download_settings=True,
         clear_orphaned_parts=False,
         allow_mmap=True
         ),

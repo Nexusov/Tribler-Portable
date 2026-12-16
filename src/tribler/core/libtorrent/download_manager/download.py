@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import errno
 import itertools
 import logging
+import math
 import sys
 import time
 from asyncio import CancelledError, Future, sleep, wait_for
@@ -27,6 +29,7 @@ from ipv8.util import succeed
 from tribler.core.libtorrent.download_manager.download_config import DownloadConfig, PostHandleOp
 from tribler.core.libtorrent.download_manager.download_state import DownloadState, DownloadStatus
 from tribler.core.libtorrent.download_manager.stream import Stream
+from tribler.core.libtorrent.storage_space import check_move, download_sizes, move_error_status
 from tribler.core.libtorrent.torrents import check_handle, get_info_from_handle, require_handle
 from tribler.core.notifier import Notification, Notifier
 from tribler.tribler_config import TriblerConfigManager
@@ -42,6 +45,9 @@ logger = logging.getLogger(__name__)
 DEFAULT_FILE_PRIORITY = 4
 MAX_FILE_PRIORITY = 7
 RENAME_TIMEOUT = 15
+MOVE_RETRY_SECONDS = 30
+MOVE_TASK = "Move after completion"
+MANUAL_MOVE_TASK = "Move current storage"
 
 
 class SaveResumeDataError(Exception):
@@ -154,6 +160,8 @@ class Download(TaskManager):
 
         self.tdef = tdef
         self.handle: lt.torrent_handle | None = None
+        self._reset_completion_move()
+        self._move_result: Future[str] | None = None
         self.pending_rename: tuple[int, str, Future[bool]] | None = None
         self.state_dir = state_dir
         self.download_manager = download_manager
@@ -731,9 +739,198 @@ class Download(TaskManager):
             infohash = self.tdef.infohash.hex()
             self.notifier.notify(Notification.torrent_finished, infohash=infohash, name=name, hidden=self.hidden)
 
-        completed_dir = self.config.get_completed_dir()
-        if completed_dir and completed_dir != self.config.get_dest_dir():
-            self.move_storage(Path(completed_dir))
+    def _reset_completion_move(self) -> None:
+        self.completion_move_status = ""
+        self.completion_move_target = ""
+        self.completion_move_cross_volume = False
+        self.completion_move_shortfall = 0
+        self.completion_move_error = ""
+        self._next_move_attempt = 0.0
+
+    def _notify_move(self) -> None:
+        if self.notifier and not self.hidden:
+            self.notifier.notify(Notification.torrent_status_changed, infohash=self.tdef.infohash.hex(),
+                                 status=DownloadStatus.MOVING.name)
+
+    @property
+    def completion_move_retry_at(self) -> int:
+        """Expose a wall-clock retry time without using wall time for scheduling."""
+        if not self._next_move_attempt:
+            return 0
+        return math.ceil(time.time() + self._next_move_attempt - time.monotonic())
+
+    def schedule_completion_move(self) -> None:
+        """The periodic state callback also sees finished downloads restored from checkpoints."""
+        if self.hidden or self.is_pending_task_active(MOVE_TASK) or self.completion_move_target:
+            return
+        if time.monotonic() < self._next_move_attempt:
+            return
+        target = self.config.get_completed_dir()
+        if not target or target == self.config.get_dest_dir():
+            return
+        self._queue_move(target, manual=False)
+
+    def settle_completion_move(self) -> Future[str] | None:
+        """Cancel queued work, but let libtorrent confirm any transfer already dispatched."""
+        task = MANUAL_MOVE_TASK if self.completion_move_target else MOVE_TASK
+        if self._move_result is None:
+            self.cancel_pending_task(task)
+            return None
+        return self.get_task(task)
+
+    def _ensure_move_editable(self) -> None:
+        if self.completion_move_status == "moving" or self.completion_move_target or self._move_result is not None:
+            raise RuntimeError("A transfer is in progress")
+
+    def change_completion_target(self, target: str) -> None:
+        """Edit a pending move without relocating any downloaded files."""
+        self._ensure_move_editable()
+        previous = self.config.get_completed_dir()
+        current = self.config.get_dest_dir()
+        if self.lt_status and self.lt_status.is_finished and (not previous or previous == current):
+            raise ValueError("This download is already complete. Use Move to instead.")
+        self.cancel_pending_task(MOVE_TASK)
+        self._reset_completion_move()
+        self.config.set_completed_dir(target if target and Path(target) != current else "")
+        try:
+            self._save_move_settings()
+        except (OSError, ValueError):
+            self.config.set_completed_dir(previous or "")
+            raise
+        self._notify_move()
+
+    def move_storage(self, new_dir: Path, completed_dir: str | None = None) -> Future[str]:
+        """Move current storage and commit path changes only after libtorrent confirms them."""
+        self._ensure_move_editable()
+        if not self.handle or not self.handle.is_valid():
+            raise RuntimeError("The download is not ready to move.")
+        if new_dir == self.config.get_dest_dir():
+            raise ValueError("Choose a different destination folder.")
+        # Decide at request time. A partial download can finish while its files are moving.
+        if self.lt_status and self.lt_status.is_finished:
+            completed_dir = ""
+        elif completed_dir is None and self.config.get_completed_dir() == self.config.get_dest_dir():
+            completed_dir = ""
+        self.cancel_pending_task(MOVE_TASK)
+        return self._queue_move(new_dir, manual=True, completed_dir=completed_dir)
+
+    def _queue_move(self, target: Path, *, manual: bool, completed_dir: str | None = None) -> Future[str]:
+        self._reset_completion_move()
+        self.completion_move_status = "queued"
+        if manual:
+            self.completion_move_target = str(target)
+        self._notify_move()
+        return self.register_task(MANUAL_MOVE_TASK if manual else MOVE_TASK, self._move_files, target, completed_dir)
+
+    async def _move_files(self, target: Path, completed_dir: str | None) -> str:
+        # Keep the capacity check and the asynchronous transfer in one queue.
+        async with self.download_manager.completion_move_lock:
+            try:
+                issue = await self._try_move(target)
+            except (OSError, RuntimeError) as error:
+                self._logger.warning("Could not move %s to %s: %s", self.tdef.name, target, error)
+                self.completion_move_error = str(error)
+                issue = "failed"
+                if isinstance(error, OSError):
+                    issue = move_error_status(error.errno or errno.EIO, "generic", target)
+            finally:
+                self._move_result = None
+
+            if self.completion_move_target:
+                if not issue:
+                    if self.lt_status and self.lt_status.is_finished:
+                        self.config.record_move(target, int(time.time()))
+                    else:
+                        self.config.set_dest_dir(target)
+                    if completed_dir is not None:
+                        self.config.set_completed_dir(completed_dir)
+                    self._save_move_settings()
+                self._reset_completion_move()
+            elif issue:
+                self.completion_move_status = issue
+                self._next_move_attempt = time.monotonic() + MOVE_RETRY_SECONDS
+            else:
+                self._reset_completion_move()
+            self._notify_move()
+            return issue
+
+    async def _try_move(self, target: Path) -> str:
+        source = self.config.get_dest_dir()
+        manual = bool(self.completion_move_target)
+        if not manual and (source == target or self.config.get_completed_dir() != target):
+            return ""
+        size, remaining = download_sizes(self)
+        check = await asyncio.to_thread(check_move, source, target, size - remaining if manual else size)
+
+        # A manual move or a changed file selection can supersede an in-flight check.
+        if not manual and (self.config.get_dest_dir() != source or self.config.get_completed_dir() != target):
+            return ""
+        handle = self.handle
+        if not handle or not handle.is_valid():
+            return "failed" if manual else ""
+        status = handle.status()
+        if (not manual and not status.is_finished) or status.moving_storage:
+            return "failed" if manual else ""
+
+        self.completion_move_cross_volume = check.cross_volume
+        self.completion_move_shortfall = check.shortfall
+        if check.status:
+            return check.status
+
+        return await self._transfer_files(handle, target)
+
+    async def _transfer_files(self, handle: lt.torrent_handle, target: Path) -> str:
+        self._move_result = Future()
+        handle.move_storage(str(target), lt.move_flags_t.fail_if_exist)
+        self.completion_move_status = "moving"
+        self._notify_move()
+        while not self._move_result.done():
+            done, _ = await asyncio.wait([self._move_result], timeout=MOVE_RETRY_SECONDS)
+            if not done:
+                # A dropped alert must not block other completed downloads indefinitely.
+                status = handle.status()
+                if not status.moving_storage:
+                    self.finish_completion_move(target if Path(status.save_path) == target else None)
+        return self._move_result.result()
+
+    def fail_completion_move(self, alert: lt.storage_moved_failed_alert) -> None:
+        """Report a retryable transfer failure without breaking the existing seed."""
+        error = alert.error
+        target = Path(self.completion_move_target) if self.completion_move_target else self.config.get_completed_dir()
+        if not error.value():
+            # libtorrent 2.1.3 reports a fail_if_exist collision as file_stat with code zero.
+            issue = "exists" if alert.op == lt.operation_t.file_stat else "failed"
+        else:
+            self.completion_move_error = error.message()
+            issue = move_error_status(error.value(), error.category().name(), target or self.config.get_dest_dir())
+        self.finish_completion_move(None, issue)
+
+    def finish_completion_move(self, destination: Path | None, issue: str = "failed") -> None:
+        """Commit the new path only after libtorrent confirms the move."""
+        if not self._move_result or self._move_result.done():
+            return
+        self._move_result.set_result("" if destination is not None else issue)
+        if destination is not None and not self.completion_move_target:
+            self.config.record_move(destination, int(time.time()))
+            self._save_move_settings()
+
+    def _save_move_settings(self) -> None:
+        if self.checkpoint_disabled:
+            return
+        if self.handle and self.handle.is_valid():
+            # Changing just the completion target does not mark libtorrent resume data dirty.
+            self.save_resume_data()
+            return
+
+        # A restored job can be awaiting its handle. Preserve the existing resume data on disk.
+        path = self.download_manager.get_checkpoint_dir() / (self.tdef.infohash.hex() + ".conf")
+        if not path.is_file():
+            self.checkpoint()
+            return
+        saved = DownloadConfig.read(str(path), DownloadConfig(DownloadConfig.get_parser(
+            portable=self.config.root is not None), self.config.root))
+        saved.set_completed_dir(self.config.get_completed_dir() or "")
+        saved.write(str(path))
 
     def get_seeding_ratio(self) -> float:
         """
@@ -772,6 +969,9 @@ class Download(TaskManager):
         elif state.get_status() == DownloadStatus.DOWNLOADING and self.tdef.atp.completed_time != 0:
             # We have previously completed, but we are downloading again.
             self.tdef.atp.completed_time = 0
+            self.config.clear_move_history()
+            if self._move_result is None and not self.completion_move_target:
+                self._reset_completion_move()
 
     @check_handle(None)
     def set_selected_files(self, handle: lt.torrent_handle, selected_files: list[int] | None = None,
@@ -864,16 +1064,6 @@ class Download(TaskManager):
         if self.tdef.torrent_info is not None:
             self.tdef.torrent_info.rename_file(index, name)
         done.set_result(True)
-
-    @check_handle(False)
-    def move_storage(self, handle: lt.torrent_handle, new_dir: Path) -> bool:
-        """
-        Move the output files to a different location.
-        """
-        if self.tdef.torrent_info is not None:
-            handle.move_storage(str(new_dir), lt.move_flags_t.dont_replace)
-        self.config.set_dest_dir(new_dir)
-        return True
 
     @check_handle(None)
     def force_recheck(self, handle: lt.torrent_handle) -> None:

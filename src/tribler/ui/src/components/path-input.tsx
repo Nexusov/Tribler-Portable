@@ -6,7 +6,9 @@ import SelectRemotePath from "@/dialogs/SelectRemotePath";
 
 interface PathInputProps {
     path?: string;
+    label?: string;
     onPathChange?: (value: string) => void;
+    onPathEdit?: (value: string) => void;
     directory?: boolean;
     className?: string;
     disabled?: boolean;
@@ -23,21 +25,21 @@ export function PathInput(props: PathInputProps & JSX.IntrinsicAttributes) {
                 selectDir={props.directory !== false}
                 open={openPathDialog}
                 onOpenChange={setOpenPathDialog}
-                onSelect={(path) => {
-                    if (props.onPathChange) props.onPathChange(path);
-                }}
+                onSelect={(path) => props.onPathChange?.(path)}
             />
             <Input
+                aria-label={props.label}
                 value={props.path || ""}
                 disabled={props.disabled}
                 onChange={(event) => {
-                    if (props.onPathChange) props.onPathChange(event.target.value);
+                    const edit = props.onPathEdit ?? props.onPathChange;
+                    edit?.(event.target.value);
                 }}
             />
             <Button
                 className="ml-1 whitespace-nowrap"
                 variant="outline"
-                type="submit"
+                type="button"
                 disabled={props.disabled}
                 onClick={() => {
                     setOpenPathDialog(true);

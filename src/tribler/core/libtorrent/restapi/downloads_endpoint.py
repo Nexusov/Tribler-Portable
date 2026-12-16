@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import logging
 import mimetypes
 import sys
@@ -236,6 +237,15 @@ class DownloadsEndpoint(RESTEndpoint):
                         "max_upload_speed": Integer,
                         "max_download_speed": Integer,
                         "destination": String,
+                        "completed_dir": String,
+                        "completion_move_status": String,
+                        "completion_move_target": String,
+                        "completion_move_cross_volume": Boolean,
+                        "completion_move_shortfall": Integer,
+                        "completion_move_retry_at": Integer,
+                        "completion_move_error": String,
+                        "completion_move_source": String,
+                        "completion_move_time": Integer,
                         "availability": Float,
                         "peers": String,
                         "total_pieces": Integer,
@@ -333,6 +343,14 @@ class DownloadsEndpoint(RESTEndpoint):
                 "seeding_ratio": download.get_seeding_ratio(),
                 "destination": str(download.config.get_dest_dir()),
                 "completed_dir": str(download.config.get_completed_dir() or ""),
+                "completion_move_status": download.completion_move_status,
+                "completion_move_target": download.completion_move_target,
+                "completion_move_cross_volume": download.completion_move_cross_volume,
+                "completion_move_shortfall": download.completion_move_shortfall,
+                "completion_move_retry_at": download.completion_move_retry_at,
+                "completion_move_error": download.completion_move_error,
+                "completion_move_source": download.config.get_move_source(),
+                "completion_move_time": download.config.get_move_time(),
                 "total_pieces": tdef.torrent_info.num_pieces() if tdef.torrent_info else 0,
                 "error": repr(state.get_error()) if state.get_error() else "",
                 "time_added": download.config.get_time_added(),
@@ -551,6 +569,8 @@ class DownloadsEndpoint(RESTEndpoint):
         },
     )
     @json_schema(schema(UpdateDownloadRequest={
+        "dest_dir": (String, "Move current files here."),
+        "completed_dir": (String, "Future transfer directory, or an empty string to disable."),
         "file_priority": (List(Integer), "File index and priority from 1 to 7"),
         "state": (String, "State parameter to be passed to modify the state of the download (resume/stop/recheck)"),
         "selected_files": (List(Integer), "File indexes to be included in the download"),
@@ -657,20 +677,11 @@ class DownloadsEndpoint(RESTEndpoint):
                 await download.stop(user_stopped=True)
             elif state == "recheck":
                 download.force_recheck()
-            elif state == "move_storage":
-                dest_dir = Path(parameters["dest_dir"])
-                completed_dir = Path(parameters.get("completed_dir") or dest_dir)
-                if not dest_dir.exists() or not completed_dir.exists():
-                    return RESTResponse({"error": {
-                                            "handled": True,
-                                            "message": f"Target directory ({dest_dir}) does not exist"
-                                        }}, status=HTTP_BAD_REQUEST)
-                download.move_storage(dest_dir)
-                if download.get_state().get_progress() != 1:
-                    download.config.set_completed_dir(completed_dir)
-                else:
-                    download.config.set_completed_dir(dest_dir)
-                download.checkpoint()
+            elif state in ("move_storage", "move_after_download"):
+                try:
+                    await self._update_move(download, parameters)
+                except (ValueError, RuntimeError, OSError) as error:
+                    return RESTResponse({"error": {"handled": True, "message": str(error)}}, status=HTTP_BAD_REQUEST)
             else:
                 return RESTResponse({"error": {
                                         "handled": True,
@@ -678,6 +689,32 @@ class DownloadsEndpoint(RESTEndpoint):
                                     }}, status=HTTP_BAD_REQUEST)
 
         return RESTResponse({"modified": True, "infohash": hexlify(download.get_def().infohash).decode()})
+
+    @staticmethod
+    async def _update_move(download: Download, parameters: dict) -> None:
+        """Keep an immediate move separate from a scheduled transfer."""
+        target = parameters.get("completed_dir")
+        if "completed_dir" in parameters and (not isinstance(target, str) or "\x00" in target
+                                              or (target and not Path(target).is_absolute())):
+            raise ValueError("Invalid completion folder.")
+        if parameters["state"] == "move_after_download":
+            if target is None:
+                raise ValueError("Missing completion folder.")
+            download.change_completion_target(target)
+            return
+
+        path = parameters.get("dest_dir")
+        if not isinstance(path, str) or not path:
+            raise ValueError("Missing destination folder.")
+        destination = Path(path)
+        if not destination.is_absolute() or not await asyncio.to_thread(destination.is_dir):
+            raise ValueError(f"Target directory ({destination}) does not exist")
+        issue = await asyncio.shield(download.move_storage(destination, target))
+        if issue:
+            errors = {"space": "Not enough space.", "exists": "File already exists.", "denied": "Access denied.",
+                      "network": "Network folder unavailable.", "unavailable": "Drive unavailable.",
+                      "source_unavailable": "Source drive unavailable."}
+            raise RuntimeError(errors.get(issue, "Could not move files."))
 
     @docs(
         tags=["Libtorrent"],
