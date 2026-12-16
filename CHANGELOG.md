@@ -1,5 +1,11 @@
 # Tribler Portable
 
+## [1.2.2](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.2)
+
+* Start magnet links before the file list arrives and follow the search in Downloads
+* Fetch file lists automatically in direct mode and keep the IP warning visible
+* Fix magnet downloads that could disappear, stay in upload mode or stop after fetching metadata
+
 ## [1.2.1](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.1)
 
 * Show the IP warning below the anonymity checkbox. Wait for an explicit request before fetching a magnet file list directly

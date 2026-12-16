@@ -33,6 +33,12 @@ Tribler checks available space and retries scheduled moves if a drive is unavail
 
 ![The Downloads list shows moves in progress, unavailable drives, disk space warnings and completed moves](doc/images/file-moves/move-statuses.jpg)
 
+### Magnet links
+
+Choose **Start magnet without metadata** to start now, or wait for the file list to select individual files
+
+With **Download anonymously using proxies** off, Tribler requests the file list directly. Peers and trackers can see your IP address before you click **Download**
+
 ### Require tunnels
 
 Enable **Require tunnels for all downloads and seeding** in **Settings → Anonymity** and restart Tribler. Transfers wait for a usable exit. Tunnels cannot guarantee anonymity

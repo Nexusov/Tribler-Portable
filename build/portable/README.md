@@ -1,12 +1,12 @@
-# Tribler Portable 1.2.1
+# Tribler Portable 1.2.2
 
 Independent Windows x64 and Linux x86_64 builds based on [Tribler 8.4.3](https://github.com/Tribler/tribler/tree/v8.4.3).
 Includes libtorrent 2.1.3 and Rust tunnels 0.1.76 with fixes for multi-hop routes and HTTP trackers
 
 ## Run the portable package
 
-1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.1) to a writable folder.
-   On Linux use `tar -xzf Tribler-Portable-1.2.1-linux-x86_64.tar.gz` on a drive that allows execution
+1. Extract the [archive for your system](https://github.com/Nexusov/Tribler-Portable/releases/tag/v1.2.2) to a writable folder.
+   On Linux use `tar -xzf Tribler-Portable-1.2.2-linux-x86_64.tar.gz` on a drive that allows execution
 2. Run `Tribler.exe` on Windows or `./tribler` on Linux. Keep `portable.ini` beside the executable
 3. Choose **Add torrent** in the browser. Use a magnet link or a local torrent file
 4. Closing the tab leaves transfers running. Launch again to reopen the interface.
@@ -30,6 +30,10 @@ Use one portable profile per browser profile
 Tribler tries to select the browser tab that received the download dialog. On Linux, automatic switching needs
 an active AT-SPI session and system Python 3 with PyGObject and the Atspi 2.0 bindings.
 If switching is unavailable, look for **New download** in the tab title
+
+Choose **Start magnet without metadata** to start now, or wait for the file list to select individual files
+
+With **Download anonymously using proxies** off, Tribler requests the file list directly. Peers and trackers can see your IP address before you click **Download**
 
 ## Windows Firewall
 
