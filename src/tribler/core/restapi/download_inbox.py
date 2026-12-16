@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import suppress
+import sys
 from time import monotonic
 from typing import TYPE_CHECKING
 from uuid import uuid4
@@ -26,7 +26,7 @@ class DownloadInbox:
 
     def __init__(self, events: EventsEndpoint) -> None:
         self.events = events
-        self.pending: list[tuple[str, asyncio.Event]] = []
+        self.pending: list[tuple[str, asyncio.Future[str | None] | None]] = []
         self.opening_until = 0.0
         self.candidate: tuple[bool, int, str] | None = None
         self.offer: str | None = None
@@ -37,12 +37,10 @@ class DownloadInbox:
         if self.pending and self.events.has_connection_to_gui():
             self.events.send_event({"topic": "download_pending", "kwargs": {}})
 
-    def enqueue(self, uri: str) -> asyncio.Event:
+    def enqueue(self, uri: str, *, receipt: asyncio.Future[str | None] | None = None) -> None:
         """Preserve arrival order even during a cold start."""
-        received = asyncio.Event()
-        self.pending.append((uri, received))
+        self.pending.append((uri, receipt))
         self.wake()
-        return received
 
     def browser_opening(self) -> None:
         """Allow one browser launch to serve several simultaneous requests."""
@@ -55,14 +53,21 @@ class DownloadInbox:
         if not isinstance(uri, str) or not uri:
             return RESTResponse({"error": "Missing download URI"}, status=HTTP_BAD_REQUEST)
 
-        received = self.enqueue(uri)
         if data.get("can_open") is not True:
+            self.enqueue(uri)
             return RESTResponse({"open_tab": False})
 
-        if self.events.has_connection_to_gui():
-            with suppress(TimeoutError):
-                await asyncio.wait_for(received.wait(), DELIVERY_SECONDS)
-        open_tab = not received.is_set() and monotonic() >= self.opening_until
+        receipt = asyncio.get_running_loop().create_future() if self.events.has_connection_to_gui() else None
+        self.enqueue(uri, receipt=receipt)
+        if receipt is not None:
+            try:
+                marker = await asyncio.wait_for(receipt, DELIVERY_SECONDS)
+            except TimeoutError:
+                pass
+            else:
+                return RESTResponse({"open_tab": False, "focus": marker})
+
+        open_tab = monotonic() >= self.opening_until
         if open_tab:
             self.browser_opening()
         return RESTResponse({"open_tab": open_tab})
@@ -111,9 +116,18 @@ class DownloadInbox:
         if not self.offer or not isinstance(data, dict) or data.get("id") != self.offer:
             return RESTResponse({"accepted": False})
 
-        for _, received in self.pending[:self.offered_count]:
-            received.set()
+        # Only one waiting launcher should select the tab, even for a burst of requests.
+        needs_focus = sys.platform in {"win32", "linux"} and data.get("needs_focus") is True
+        marker = None
+        for _, receipt in self.pending[:self.offered_count]:
+            if receipt is None or receipt.done():
+                continue
+            if needs_focus and marker is None:
+                marker = uuid4().hex[:16]
+                receipt.set_result(marker)
+            else:
+                receipt.set_result(None)
         del self.pending[:self.offered_count]
         self.offer = None
         self.wake()
-        return RESTResponse({"accepted": True})
+        return RESTResponse({"accepted": True, "focus": marker})

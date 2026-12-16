@@ -20,6 +20,7 @@ import {
     DialogHeader,
     DialogTitle,
 } from "./ui/dialog";
+import type {DownloadDelivery} from "@/models/download-inbox.types";
 import {triblerService} from "@/services/tribler.service";
 import {isErrorDict} from "@/services/reporting";
 import {Input} from "./ui/input";
@@ -39,7 +40,7 @@ export function AddTorrent() {
     const [createDialogOpen, setCreateDialogOpen] = useState(false);
     const [queue, setQueue] = useState<(File | string)[]>([]);
     const [dialogId, setDialogId] = useState(0);
-    const [arrival, setArrival] = useState(0);
+    const [arrival, setArrival] = useState<DownloadDelivery>();
     const [current] = queue;
     const busy = urlDialogOpen || remoteTorrentDialogOpen || createDialogOpen;
 
@@ -49,20 +50,20 @@ export function AddTorrent() {
             lastActive = Date.now();
         };
 
-        const receive = (uris: string[]) => {
-            if (!uris.length) {
+        const receive = (delivery?: DownloadDelivery) => {
+            if (!delivery?.uris.length) {
                 return;
             }
 
-            setQueue((pending) => [...pending, ...uris]);
-            setArrival((count) => count + 1);
+            setQueue((pending) => [...pending, ...delivery.uris]);
+            setArrival(delivery);
         };
 
         const onLegacyDownload = (event: MessageEvent) => {
             const {uri} = JSON.parse(event.data);
 
             if (uri) {
-                receive([uri]);
+                receive({uris: [uri]});
             }
         };
 
@@ -93,7 +94,7 @@ export function AddTorrent() {
 
     useEffect(() => {
         if (arrival) {
-            return requestDownloadFocus(t("NewDownload"));
+            return requestDownloadFocus({label: t("NewDownload"), marker: arrival.focus});
         }
     }, [arrival, t]);
 
@@ -206,7 +207,7 @@ export function AddTorrent() {
                     open
                     onOpenChange={(open) => {
                         if (!open) {
-                            setArrival(0);
+                            setArrival(undefined);
                             setQueue((pending) => pending.slice(1));
                             setDialogId((id) => id + 1);
                         }

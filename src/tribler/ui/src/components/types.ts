@@ -19,3 +19,5 @@ export type CompletionFolderProps = {
     defaults: CompletionDefaults;
     onDownloadPath?: (path: string | undefined) => void;
 };
+
+export type DownloadFocusOptions = {label: string; marker?: string | null};

@@ -1,6 +1,8 @@
 """Exercise portable startup and browser handoff on the loopback API."""
 import asyncio
+import runpy
 import socket
+import subprocess
 import sys
 import unittest
 from copy import deepcopy
@@ -182,6 +184,79 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             await forward
             self.browser.assert_not_called()
 
+    async def test_only_one_launcher_selects_the_receiving_tab(self) -> None:
+        await self.start_inbox()
+        select = self.enterContext(patch.object(entry, "select_download_tab"))
+        async with self.client.get(self.base) as stream:
+            await stream.content.readuntil(b"\n\n")
+            launches = []
+            url = self.base.removesuffix("/api/events")
+            for name in ("one", "two"):
+                prompt = entry.forward_prompt(url, "test", f"magnet:?dn={name}", can_open=True)
+                launches.append(asyncio.create_task(prompt))
+                await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 3)
+            offer = await self.post("claim", last_active=2)
+            self.assertEqual(len(offer["uris"]), 2)
+            receipt = await self.post("ack", id=offer["id"], needs_focus=True)
+            self.assertEqual(await asyncio.gather(*launches), [False, False])
+            if sys.platform in {"win32", "linux"}:
+                self.assertRegex(receipt["focus"], r"^[0-9a-f]{16}$")
+                select.assert_called_once_with(receipt["focus"])
+            else:
+                self.assertIsNone(receipt["focus"])
+                select.assert_not_called()
+
+    async def test_active_tab_does_not_trigger_native_selection(self) -> None:
+        await self.start_inbox()
+        select = self.enterContext(patch.object(entry, "select_download_tab"))
+        async with self.client.get(self.base) as stream:
+            await stream.content.readuntil(b"\n\n")
+            forward = asyncio.create_task(self.forward("magnet:?dn=active"))
+            await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 3)
+            offer = await self.post("claim", last_active=1, focused=True)
+            receipt = await self.post("ack", id=offer["id"], needs_focus=False)
+            await forward
+            self.assertIsNone(receipt["focus"])
+            select.assert_not_called()
+            self.browser.assert_not_called()
+
+    @unittest.skipUnless(sys.platform in {"win32", "linux"}, "Desktop tab selection")
+    async def test_selection_failure_does_not_duplicate_a_download(self) -> None:
+        await self.start_inbox()
+        timeout = subprocess.TimeoutExpired("select_tab", 3)
+        async with self.client.get(self.base) as stream:
+            await stream.content.readuntil(b"\n\n")
+            with patch("subprocess.run", side_effect=timeout) as select:
+                path = self.root / "file.torrent"
+                path.touch()
+                forward = asyncio.create_task(self.forward(str(path)))
+                await asyncio.wait_for(stream.content.readuntil(b"\n\n"), 3)
+                offer = await self.post("claim", last_active=1)
+                receipt = await self.post("ack", id=offer["id"], needs_focus=True)
+                await forward
+                select.assert_called_once()
+                self.assertEqual(select.call_args.kwargs["env"]["TRIBLER_TAB_MARKER"], receipt["focus"])
+            self.browser.assert_not_called()
+            self.assertEqual({}, await self.post("claim", last_active=1))
+
+    def test_linux_helper_uses_system_libraries_and_keeps_desktop_session(self) -> None:
+        env = {"WAYLAND_DISPLAY": "wayland-0", "LD_LIBRARY_PATH": "/portable/lib", "PYTHONHOME": "/portable"}
+        with patch.object(sys, "platform", "linux"), patch.dict("os.environ", env), patch("subprocess.run") as run:
+            entry.select_download_tab("1234567890abcdef")
+            command = run.call_args.args[0]
+            self.assertEqual(command[:3], ["/usr/bin/python3", "-I", "-B"])
+            self.assertTrue(Path(command[3]).is_file())
+            child = run.call_args.kwargs["env"]
+            self.assertEqual(child["WAYLAND_DISPLAY"], "wayland-0")
+            self.assertNotIn("LD_LIBRARY_PATH", child)
+            self.assertNotIn("PYTHONHOME", child)
+
+    def test_invalid_marker_never_starts_an_external_process(self) -> None:
+        with patch("subprocess.run") as run:
+            for marker in (None, "Tribler", "a" * 17, "1234567890abcdef\n"):
+                entry.select_download_tab(marker)
+            run.assert_not_called()
+
     async def test_only_most_recent_responder_wins(self) -> None:
         await self.start_inbox("magnet:?dn=one")
         old, recent, other = await asyncio.gather(
@@ -211,7 +286,9 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
             recovered = await self.post("claim", last_active=2)
             self.assertFalse((await self.post("ack", id=lost["id"]))["accepted"])
             self.assertEqual(recovered["uris"], lost["uris"])
-            self.assertTrue((await self.post("ack", id=recovered["id"]))["accepted"])
+            receipt = await self.post("ack", id=recovered["id"], needs_focus=True)
+            self.assertTrue(receipt["accepted"])
+            self.assertIsNone(receipt["focus"])
 
     async def test_server_and_no_prompt_never_open_browser(self) -> None:
         await self.start_inbox()
@@ -271,3 +348,42 @@ class StartupTests(unittest.IsolatedAsyncioTestCase):
         await self.forward(str(path))
         self.browser.assert_called_once()
         self.assertEqual([path.as_uri()], (await self.post("claim", last_active=2))["uris"])
+
+
+class LinuxTabTests(unittest.TestCase):
+    def setUp(self) -> None:
+        repository = Mock()
+        repository.GLib.Error = RuntimeError
+        self.roles = repository.Atspi.Role
+        with patch.dict(sys.modules, {"gi": Mock(), "gi.repository": repository}):
+            helper = runpy.run_path(str(Path(__file__).parent / "linux" / "select_tab.py"))
+        self.find_tab = helper["find_tab"]
+        self.marker = "Tribler [1234567890abcdef]"
+        self.tab = Mock()
+        self.tab.get_role.return_value = self.roles.PAGE_TAB
+        self.tab.get_name.return_value = f"New download · {self.marker} - Group"
+        self.tab.get_index_in_parent.return_value = 2
+        self.strip = self.tab.get_parent.return_value
+        self.strip.get_interfaces.return_value = ["Selection"]
+
+    def test_selects_only_the_marked_browser_tab(self) -> None:
+        page = Mock()
+        page.get_role.return_value = self.roles.DOCUMENT_WEB
+        other = Mock()
+        other.get_role.return_value = self.roles.PAGE_TAB
+        other.get_name.return_value = "New download · Tribler"
+        self.strip.get_child_count.return_value = 3
+        self.strip.get_child_at_index.side_effect = [page, other, self.tab]
+        self.assertTrue(self.find_tab(self.strip, self.marker))
+        self.strip.select_child.assert_called_once_with(2)
+        page.get_child_count.assert_not_called()
+        other.get_parent.assert_not_called()
+        self.tab.do_action.assert_not_called()
+
+    def test_chromium_uses_the_default_action_when_selection_fails(self) -> None:
+        self.strip.select_child.return_value = False
+        self.tab.get_interfaces.return_value = ["Action"]
+        self.tab.get_n_actions.return_value = 2
+        self.tab.get_action_name.side_effect = ["showContextMenu", "doDefault"]
+        self.assertTrue(self.find_tab(self.tab, self.marker))
+        self.tab.do_action.assert_called_once_with(1)

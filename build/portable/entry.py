@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
+import subprocess
 import sys
 import tempfile
 import time
@@ -14,6 +16,43 @@ if sys.platform == "win32":
 
 START_TIMEOUT = 60
 POLL_INTERVAL = 0.1
+TAB_SELECTION_TIMEOUT = 3
+
+
+def select_download_tab(marker: str) -> None:
+    """The dialog is already delivered. Selection failure must never open another tab."""
+    if not isinstance(marker, str) or not re.fullmatch("[0-9a-f]{16}", marker):
+        return
+
+    env = {**os.environ, "TRIBLER_TAB_MARKER": marker}
+    try:
+        if sys.platform == "win32":
+            from tribler.windows_tab import SELECT_TAB
+
+            shell = Path(win32api.GetSystemDirectory()) / "WindowsPowerShell/v1.0/powershell.exe"
+            command = [str(shell), "-NoProfile", "-NonInteractive", "-Command", SELECT_TAB]
+            cwd = shell.parent
+        elif sys.platform == "linux":
+            # Use the desktop's optional GI bindings, isolated from the frozen runtime.
+            if getattr(sys, "frozen", False):
+                helper = Path(sys.executable).resolve().parent / "lib" / "select_tab.py"
+            else:
+                helper = Path(__file__).resolve().parent / "linux" / "select_tab.py"
+            command = ["/usr/bin/python3", "-I", "-B", str(helper)]
+            cwd = Path("/")
+            for key in ("LD_LIBRARY_PATH", "LD_PRELOAD", "PYTHONHOME", "PYTHONPATH", "GI_TYPELIB_PATH",
+                        "GIO_MODULE_DIR", "GIO_EXTRA_MODULES"):
+                env.pop(key, None)
+        else:
+            return
+
+        subprocess.run(
+            command, env=env, cwd=cwd, creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0,
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            timeout=TAB_SELECTION_TIMEOUT, check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return
 
 
 async def forward_prompt(url: str, key: str, uri: str, *, can_open: bool) -> bool:
@@ -24,7 +63,11 @@ async def forward_prompt(url: str, key: str, uri: str, *, can_open: bool) -> boo
         url + "/api/events/downloads", headers={"X-Api-Key": key}, json={"uri": uri, "can_open": can_open}
     ) as response:
         response.raise_for_status()
-        return (await response.json())["open_tab"]
+        result = await response.json()
+
+    if can_open and not result["open_tab"] and result.get("focus"):
+        await asyncio.to_thread(select_download_tab, result["focus"])
+    return result["open_tab"]
 
 
 def forward(root: Path, ready: Path) -> None:

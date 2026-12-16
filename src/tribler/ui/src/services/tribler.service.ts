@@ -1,5 +1,5 @@
 import type {CompletionDefaults} from "@/components/types";
-import type {DownloadOffer, TabActivity} from "@/models/download-inbox.types";
+import type {DownloadDelivery, DownloadOffer, DownloadReceipt, TabActivity} from "@/models/download-inbox.types";
 import {DownloadList} from "@/models/download.model";
 import {DownloadConfig} from "@/models/downloadconfig.model";
 import {File as BTFile} from "@/models/file.model";
@@ -71,15 +71,18 @@ export class TriblerService {
         this.events.removeEventListener(topic, listener);
     }
 
-    async claimDownloads(activity: TabActivity): Promise<string[]> {
+    async claimDownloads(activity: TabActivity): Promise<DownloadDelivery | undefined> {
         const {data} = await this.http.post<DownloadOffer>("/events/downloads/claim", activity);
 
         if (!data.id) {
-            return [];
+            return;
         }
 
-        const response = await this.http.post<{accepted: boolean}>("/events/downloads/ack", {id: data.id});
-        return response.data.accepted ? data.uris : [];
+        const {data: receipt} = await this.http.post<DownloadReceipt>("/events/downloads/ack", {
+            id: data.id,
+            needs_focus: !activity.focused,
+        });
+        return receipt.accepted ? {uris: data.uris, focus: receipt.focus} : undefined;
     }
 
     // Downloads

@@ -25,6 +25,12 @@ Use one portable profile per browser profile
 
 **Keep `Data` private.** Share only the original archive. Your operating system and your browser can retain history or cache files
 
+## Opening magnet links and torrent files
+
+Tribler tries to select the browser tab that received the download dialog. On Linux, automatic switching needs
+an active AT-SPI session and system Python 3 with PyGObject and the Atspi 2.0 bindings.
+If switching is unavailable, look for **New download** in the tab title
+
 ## Windows Firewall
 
 On a new PC or path, Tribler can offer to allow incoming TCP and UDP connections on private and public networks.
